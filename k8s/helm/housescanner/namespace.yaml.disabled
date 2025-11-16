@@ -1,0 +1,32 @@
+{{/*
+=============================================================================
+HouseScanner Namespace
+=============================================================================
+This template creates a dedicated namespace for the HouseScanner application.
+Namespaces provide isolation between different environments (dev, prod, etc.)
+and help organize resources within the Kubernetes cluster.
+*/}}
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.labels" . | nindent 4 }}
+    # Additional namespace-specific labels
+    app.kubernetes.io/environment: {{ include "housescanner.environment" . }}
+    app.kubernetes.io/infrastructure-mode: {{ include "housescanner.infraMode" . }}
+  annotations:
+    # Annotation to indicate this namespace is managed by Helm
+    meta.helm.sh/release-name: {{ .Release.Name }}
+    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
+    # Environment-specific annotations
+    housescanner.io/environment: {{ include "housescanner.environment" . }}
+    housescanner.io/infrastructure-mode: {{ include "housescanner.infraMode" . }}
+    {{- if .Values.global.annotations }}
+    {{- toYaml .Values.global.annotations | nindent 4 }}
+    {{- end }}
+spec:
+  # Namespace finalizers (optional - helps with cleanup)
+  finalizers:
+    - kubernetes

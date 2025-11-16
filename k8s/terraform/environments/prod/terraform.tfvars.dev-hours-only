@@ -1,0 +1,52 @@
+# Ultra Cost-Optimized: Dev Hours Only
+# Use this if you only need the cluster during working hours
+# MANUALLY start/stop services when not in use
+
+# Copy values from terraform.tfvars.test, then:
+
+# ==============================================================================
+# COST SAVING STRATEGY: Only run during dev hours
+# ==============================================================================
+#
+# 1. After terraform apply, scale down when not in use:
+#    kubectl scale deployment --all --replicas=0 -n housescanner-prod
+#    aws rds stop-db-instance --db-instance-identifier housescanner-test-postgres
+#    (ElastiCache Redis cannot be stopped, always runs)
+#
+# 2. Use terraform to destroy/recreate:
+#    terraform destroy  # When not working
+#    terraform apply    # When you need it again
+#
+# 3. Use AWS Instance Scheduler (advanced):
+#    Schedule EKS nodes, RDS to stop nights/weekends
+#    https://aws.amazon.com/solutions/implementations/instance-scheduler/
+#
+# ==============================================================================
+# COST BREAKDOWN (if running 8 hours/day, 5 days/week = ~160 hours/month):
+# ==============================================================================
+# EKS Control Plane:           $73   (always running, unavoidable)
+# EC2 (1x t3.small):           $3    (was $15, now 20% time = $3)
+# NAT Gateway:                 $10   (data processing + ~6 hours/day)
+# ALB:                         $7    (was $22, now ~30% time)
+# RDS (db.t3.micro):           $3    (stopped when not in use)
+# ElastiCache:                 $12   (cannot stop, always running)
+# EBS + S3 + Transfer:         ~$5
+# ------------------------------------------------------------------------------
+# TOTAL:                       ~$113/month (50% savings vs 24/7)
+#
+# TRADE-OFF: 
+# - Startup time: 5-10 minutes (terraform apply + kubectl deploy)
+# - Manual effort: Need to destroy/apply each session
+# - Data persistence: RDS snapshots taken on destroy (can restore)
+#
+# ==============================================================================
+# NUCLEAR OPTION: Use Minikube Locally
+# ==============================================================================
+# Cost: $0/month
+# Trade-off: Not real AWS, can't test ALB/RDS/S3 integration
+# Already configured in k8s/environments/dev.yaml
+#
+# Commands:
+#   ./scripts/k8s/minikube-start.sh
+#   make dev-deploy
+# ==============================================================================

@@ -1,0 +1,46 @@
+# AWS Load Balancer Controller Helm Values
+# Install after Terraform with:
+# helm upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller \
+#   -n kube-system \
+#   -f k8s/helm/platform/alb-controller-values.yaml \
+#   --set clusterName=housescanner-prod \
+#   --set serviceAccount.annotations."eks\.amazonaws\.com/role-arn"=<ALB_ROLE_ARN>
+
+# Cluster name (set via --set or override here)
+clusterName: housescanner-prod
+
+# Service Account with IRSA
+serviceAccount:
+  create: true
+  name: aws-load-balancer-controller
+  annotations:
+    # Set this to the IAM role ARN from Terraform output
+    eks.amazonaws.com/role-arn: ""  # SET THIS: terraform output -raw eks_lb_controller_role_arn
+
+# Replica count
+replicaCount: 2
+
+# Resource limits
+resources:
+  limits:
+    cpu: 200m
+    memory: 500Mi
+  requests:
+    cpu: 100m
+    memory: 200Mi
+
+# Pod disruption budget
+podDisruptionBudget:
+  maxUnavailable: 1
+
+# Enable webhook
+enableWebhookProxy: false
+
+# Log level
+logLevel: info
+
+# AWS region (set automatically from metadata)
+region: ""
+
+# VPC ID (set automatically)
+vpcId: ""

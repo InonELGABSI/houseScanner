@@ -1,0 +1,197 @@
+{{/*
+=============================================================================
+HouseScanner ConfigMap
+=============================================================================
+This template creates a ConfigMap containing non-sensitive configuration
+data that can be consumed by all services in the HouseScanner application.
+
+ConfigMaps are used for:
+- Environment variables that are not sensitive
+- Application configuration
+- Feature flags
+- API endpoints and URLs
+
+Sensitive data (passwords, API keys) goes in Secrets, not ConfigMaps.
+*/}}
+
+{{- $isDev := eq (include "housescanner.environment" .) "dev" -}}
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "housescanner.fullname" . }}-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.labels" . | nindent 4 }}
+  annotations:
+    # Track which environment values were used to generate this ConfigMap
+    housescanner.io/environment: {{ include "housescanner.environment" . }}
+    housescanner.io/infrastructure-mode: {{ include "housescanner.infraMode" . }}
+data:
+  # =============================================================================
+  # Environment and Infrastructure Configuration
+  # =============================================================================
+  
+  # Environment identifier (dev, prod, etc.)
+  ENVIRONMENT: {{ include "housescanner.environment" . | quote }}
+  
+  # Infrastructure mode (local = in-cluster resources, managed = external services)
+  INFRASTRUCTURE_MODE: {{ include "housescanner.infraMode" . | quote }}
+  
+  # Node.js environment setting
+  NODE_ENV: {{ .Values.app.env.NODE_ENV | default "production" | quote }}
+
+  # =============================================================================
+  # Service URLs and Endpoints
+  # =============================================================================
+  
+  # Frontend URLs (used by the React PWA)
+  PUBLIC_BASE_URL: {{ .Values.app.env.PUBLIC_BASE_URL | default (printf "http://%s" (include "housescanner.ingressHost" (dict "service" "app" "context" .))) | quote }}
+  PUBLIC_API_URL: {{ .Values.app.env.PUBLIC_API_URL | default (printf "http://%s" (include "housescanner.ingressHost" (dict "service" "api" "context" .))) | quote }}
+  PUBLIC_AGENTS_URL: {{ .Values.app.env.PUBLIC_AGENTS_URL | default (printf "http://%s" (include "housescanner.ingressHost" (dict "service" "agents" "context" .))) | quote }}
+  
+  # Backend service configuration
+  BACKEND_PORT: {{ .Values.app.env.BACKEND_PORT | default "3000" | quote }}
+  BACKEND_HOST: {{ .Values.app.env.BACKEND_HOST | default "0.0.0.0" | quote }}
+  
+  # Agents service configuration
+  AGENTS_PORT: {{ .Values.app.env.AGENTS_PORT | default "8000" | quote }}
+  AGENTS_HOST: {{ .Values.app.env.AGENTS_HOST | default "0.0.0.0" | quote }}
+
+  # =============================================================================
+  # Database Configuration (Non-Sensitive)
+  # =============================================================================
+  
+  # PostgreSQL connection details (non-sensitive parts)
+  DB_HOST: {{ include "housescanner.databaseHost" . | quote }}
+  DB_PORT: {{ .Values.database.postgres.port | default "5432" | quote }}
+  DB_NAME: {{ .Values.database.postgres.name | default "housescanner" | quote }}
+  DB_USERNAME: {{ .Values.database.postgres.username | default "housescanner" | quote }}
+  
+  # Database SSL mode (usually 'disable' for dev, 'require' for prod)
+  {{- if include "housescanner.isDev" . }}
+  DB_SSL_MODE: "disable"
+  {{- else }}
+  DB_SSL_MODE: "require"
+  {{- end }}
+
+  # =============================================================================
+  # Redis Configuration (Non-Sensitive)
+  # =============================================================================
+  
+  # Redis connection details
+  REDIS_HOST: {{ include "housescanner.redisHost" . | quote }}
+  REDIS_PORT: {{ .Values.redis.port | default "6379" | quote }}
+  REDIS_DB: {{ .Values.redis.db | default "0" | quote }}
+
+  # =============================================================================
+  # Object Storage Configuration (Non-Sensitive)
+  # =============================================================================
+  
+  {{- if include "housescanner.isLocal" . }}
+  # MinIO configuration (for local development)
+  S3_ENDPOINT: {{ printf "http://%s:%d" (include "housescanner.minioHost" .) (.Values.minio.port | int) | quote }}
+  S3_BUCKET: {{ .Values.minio.bucket | default "housescanner" | quote }}
+  S3_REGION: {{ .Values.minio.region | default "us-east-1" | quote }}
+  S3_FORCE_PATH_STYLE: "true"  # Required for MinIO
+  {{- else }}
+  # AWS S3 configuration (for production)
+  S3_ENDPOINT: ""  # Use default AWS S3 endpoint
+  S3_BUCKET: {{ .Values.external.s3.bucket | quote }}
+  S3_REGION: {{ .Values.external.s3.region | default "us-east-1" | quote }}
+  S3_FORCE_PATH_STYLE: "false"
+  {{- end }}
+
+  # =============================================================================
+  # Application Configuration
+  # =============================================================================
+  
+  # File upload limits
+  MAX_FILE_SIZE: {{ .Values.app.env.MAX_FILE_SIZE | default "50mb" | quote }}
+  
+  # JWT token expiration
+  JWT_EXPIRES_IN: {{ .Values.app.env.JWT_EXPIRES_IN | default "7d" | quote }}
+  JWT_ISSUER: {{ .Values.app.env.JWT_ISSUER | default "house-scanner" | quote }}
+  JWT_AUDIENCE: {{ .Values.app.env.JWT_AUDIENCE | default "house-scanner-users" | quote }}
+  
+  # Storage configuration
+  {{- if .Values.app.env.STORAGE_PROVIDER }}
+  STORAGE_PROVIDER: {{ .Values.app.env.STORAGE_PROVIDER | quote }}
+  STORAGE_ENDPOINT: {{ .Values.app.env.STORAGE_ENDPOINT | quote }}
+  STORAGE_BUCKET: {{ .Values.app.env.STORAGE_BUCKET | quote }}
+  STORAGE_REGION: {{ .Values.app.env.STORAGE_REGION | quote }}
+  STORAGE_USE_SSL: {{ .Values.app.env.STORAGE_USE_SSL | quote }}
+  {{- if .Values.app.env.STORAGE_PUBLIC_URL }}
+  STORAGE_PUBLIC_URL: {{ .Values.app.env.STORAGE_PUBLIC_URL | quote }}
+  {{- end }}
+  {{- else }}
+  # Default MinIO configuration (for local/dev)
+  STORAGE_ENDPOINT: {{ .Values.app.env.STORAGE_ENDPOINT | default (printf "http://%s:%d" (include "housescanner.serviceName" (dict "component" "minio" "context" .)) (.Values.services.ports.minio | default 9000 | int)) | quote }}
+  STORAGE_BUCKET: {{ .Values.app.env.STORAGE_BUCKET | default (.Values.minio.bucket | default "housescanner") | quote }}
+  STORAGE_REGION: {{ .Values.app.env.STORAGE_REGION | default (.Values.minio.region | default "us-east-1") | quote }}
+  STORAGE_USE_SSL: {{ .Values.app.env.STORAGE_USE_SSL | default (ternary "false" "true" $isDev) | quote }}
+  STORAGE_PUBLIC_URL: {{ .Values.app.env.STORAGE_PUBLIC_URL | default (printf "http://%s/%s" (include "housescanner.ingressHost" (dict "service" "minio" "context" .)) (.Values.minio.bucket | default "housescanner")) | quote }}
+  {{- end }}
+  
+  # CORS configuration (agents-service expects CORS_ORIGINS as JSON array)
+  {{- if .Values.app.env.CORS_ORIGINS }}
+  CORS_ORIGINS: {{ .Values.app.env.CORS_ORIGINS | quote }}
+  {{- else if .Values.app.env.CORS_ORIGIN }}
+  CORS_ORIGINS: {{ list (.Values.app.env.CORS_ORIGIN) | toJson | quote }}
+  {{- else if include "housescanner.isDev" . }}
+  CORS_ORIGINS: {{ list "*" | toJson | quote }}
+  {{- else }}
+  CORS_ORIGINS: {{ list (printf "https://%s" (include "housescanner.ingressHost" (dict "service" "app" "context" .))) | toJson | quote }}
+  {{- end }}
+
+  # =============================================================================
+  # AI/ML Configuration (Non-Sensitive)
+  # =============================================================================
+  
+  # OpenAI model configuration
+  OPENAI_MODEL: {{ .Values.external.openai.model | default "gpt-4" | quote }}
+  {{- if .Values.external.openai.baseUrl }}
+  OPENAI_BASE_URL: {{ .Values.external.openai.baseUrl | quote }}
+  {{- end }}
+  
+  # LangChain configuration
+  LANGCHAIN_TRACING_V2: {{ .Values.features.enableDebug | ternary "true" "false" | quote }}
+  
+  # Agents service internal URLs (for backend to communicate with agents)
+  AGENTS_INTERNAL_URL: {{ printf "http://%s:%d" (include "housescanner.serviceName" (dict "component" "agents-service" "context" .)) (.Values.services.ports.agentsService | int) | quote }}
+  PYTHON_AGENTS_BASE_URL: {{ .Values.app.env.PYTHON_AGENTS_BASE_URL | default (printf "http://%s:%d" (include "housescanner.serviceName" (dict "component" "agents-service" "context" .)) (.Values.services.ports.agentsService | int)) | quote }}
+
+  # =============================================================================
+  # Feature Flags
+  # =============================================================================
+  
+  # Development features
+  ENABLE_DEBUG: {{ .Values.features.enableDebug | ternary "true" "false" | quote }}
+  ENABLE_HOT_RELOAD: {{ .Values.features.enableHotReload | ternary "true" "false" | quote }}
+  ENABLE_METRICS: {{ .Values.features.enableMetrics | ternary "true" "false" | quote }}
+  
+  # Functional features
+  ENABLE_DATABASE_SEEDING: {{ .Values.features.seedDatabase | ternary "true" "false" | quote }}
+  ENABLE_BUCKET_CREATION: {{ .Values.features.createBuckets | ternary "true" "false" | quote }}
+
+  # =============================================================================
+  # Logging Configuration
+  # =============================================================================
+  
+  # Log level (debug, info, warn, error)
+  LOG_LEVEL: {{ .Values.monitoring.logging.level | default "info" | quote }}
+  
+  # Log format (json, text)
+  LOG_FORMAT: {{ .Values.monitoring.logging.format | default "json" | quote }}
+
+  # =============================================================================
+  # Health Check Endpoints
+  # =============================================================================
+  
+  # Health check paths (used by Kubernetes probes)
+  HEALTH_CHECK_PATH: {{ .Values.app.env.HEALTH_CHECK_PATH | default "/api/v1/healthz" | quote }}
+  READINESS_CHECK_PATH: {{ .Values.app.env.READINESS_CHECK_PATH | default (.Values.app.env.HEALTH_CHECK_PATH | default "/api/v1/healthz") | quote }}
+  LIVENESS_CHECK_PATH: {{ .Values.app.env.LIVENESS_CHECK_PATH | default (.Values.app.env.HEALTH_CHECK_PATH | default "/api/v1/healthz") | quote }}
+  
+  # Prisma configuration
+  PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK: "1"  # Helps with migrations in K8s

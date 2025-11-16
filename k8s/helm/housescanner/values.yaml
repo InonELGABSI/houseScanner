@@ -1,0 +1,356 @@
+# =============================================================================
+# HouseScanner Base Helm Values
+# =============================================================================
+# This file contains default values that are shared across all environments.
+# Environment-specific files (dev.yaml, prod.yaml) will override these values.
+
+# =============================================================================
+# Global Configuration
+# =============================================================================
+global:
+  # Image pull secrets (if using private registries)
+  imagePullSecrets: []
+  
+  # Labels applied to all resources
+  labels:
+    app.kubernetes.io/name: housescanner
+    app.kubernetes.io/part-of: housescanner
+    app.kubernetes.io/managed-by: helm
+  
+  # Annotations applied to all resources
+  annotations: {}
+
+# =============================================================================
+# Environment Configuration (Override in env files)
+# =============================================================================
+environment: dev
+namespace: housescanner-dev
+
+# =============================================================================
+# Infrastructure Mode
+# =============================================================================
+infrastructure:
+  # "local" = deploy databases in cluster, "managed" = use external services
+  mode: local
+  storageClass: ""
+
+# =============================================================================
+# Default Image Configuration
+# =============================================================================
+images:
+  # Default image settings (overridden in environment files)
+  tag: latest
+  pullPolicy: IfNotPresent
+  registry: ""
+  
+  # Service images
+  clientPwa:
+    repository: housescanner-client-pwa
+    tag: ""  # Uses global tag if empty
+    pullPolicy: ""  # Uses global pullPolicy if empty
+  
+  backend:
+    repository: housescanner-backend
+    tag: ""
+    pullPolicy: ""
+  
+  agentsService:
+    repository: housescanner-agents-service
+    tag: ""
+    pullPolicy: ""
+
+# =============================================================================
+# Third-party Images (Infrastructure)
+# =============================================================================
+thirdPartyImages:
+  postgres:
+    repository: postgres
+    tag: "15-alpine"
+    pullPolicy: IfNotPresent
+  
+  redis:
+    repository: redis
+    tag: "7-alpine"
+    pullPolicy: IfNotPresent
+  
+  minio:
+    repository: minio/minio
+    tag: "latest"
+    pullPolicy: IfNotPresent
+
+# =============================================================================
+# Default Resource Configuration
+# =============================================================================
+resources:
+  # Default resource requests and limits
+  default:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# =============================================================================
+# Default Service Configuration
+# =============================================================================
+services:
+  # Service type (ClusterIP, NodePort, LoadBalancer)
+  type: ClusterIP
+  
+  # AWS LoadBalancer annotations (only applied when type: LoadBalancer)
+  annotations: {}
+    # Example AWS annotations:
+    # service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"  # or "internal"
+    # service.beta.kubernetes.io/aws-load-balancer-type: "nlb"  # Network Load Balancer
+    # service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+  
+  # Service ports
+  ports:
+    clientPwa: 80
+    backend: 3000
+    agentsService: 8000
+    postgres: 5432
+    redis: 6379
+    minio: 9000
+    minioConsole: 9001
+
+  # Target container ports (allows services to expose friendly ports while routing to the actual container port)
+  targetPorts:
+    clientPwa: 8080
+    backend: 3000
+    agentsService: 8000
+    postgres: 5432
+    redis: 6379
+    minio: 9000
+    minioConsole: 9001
+
+# =============================================================================
+# Security Configuration
+# =============================================================================
+security:
+  # Pod Security Context
+  podSecurityContext:
+    fsGroup: 1000
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  
+  # Container Security Context
+  containerSecurityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: false  # Some apps need writable filesystem
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+
+# =============================================================================
+# Health Check Configuration
+# =============================================================================
+healthChecks:
+  # Liveness probe settings
+  liveness:
+    enabled: true
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+  
+  # Readiness probe settings
+  readiness:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+    successThreshold: 1
+  
+  # Startup probe settings (for slow-starting applications)
+  startup:
+    enabled: false
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 30
+    successThreshold: 1
+
+# =============================================================================
+# Scaling Configuration
+# =============================================================================
+scaling:
+  # Default replica counts
+  replicas:
+    clientPwa: 1
+    backend: 1
+    agentsService: 1
+  
+  # Horizontal Pod Autoscaler
+  hpa:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+
+# =============================================================================
+# Storage Configuration
+# =============================================================================
+storage:
+  # Default storage settings
+  accessMode: ReadWriteOnce
+  
+  # Service-specific storage (overridden in environment files)
+  postgres:
+    size: 1Gi
+  redis:
+    size: 1Gi
+  minio:
+    size: 1Gi
+
+# =============================================================================
+# Network Configuration
+# =============================================================================
+networking:
+  # Network policies
+  networkPolicies:
+    enabled: false
+  
+  # Service mesh integration
+  serviceMesh:
+    enabled: false
+    istio:
+      enabled: false
+
+# =============================================================================
+# Ingress Configuration
+# =============================================================================
+ingress:
+  enabled: true
+  className: nginx
+  
+  # TLS configuration
+  tls:
+    enabled: false
+    secretName: housescanner-tls
+  
+  # Default annotations
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+
+# =============================================================================
+# Database Configuration Defaults
+# =============================================================================
+database:
+  postgres:
+    name: housescanner
+    username: housescanner
+    port: 5432
+
+# =============================================================================
+# Redis Configuration Defaults
+# =============================================================================
+redis:
+  port: 6379
+  db: 0
+
+# =============================================================================
+# MinIO Configuration Defaults
+# =============================================================================
+minio:
+  port: 9000
+  consolePort: 9001
+  region: us-east-1
+  bucket: housescanner
+  # Admin credentials (override in environment files)
+  rootUser: minioadmin
+  rootPassword: minioadmin123
+
+# =============================================================================
+# Application Configuration Defaults
+# =============================================================================
+app:
+  # Common environment variables
+  env:
+    NODE_ENV: production
+    BACKEND_PORT: 3000
+    BACKEND_HOST: "0.0.0.0"
+    AGENTS_PORT: 8000
+    AGENTS_HOST: "0.0.0.0"
+    MAX_FILE_SIZE: "50mb"
+    JWT_EXPIRES_IN: "7d"
+
+# =============================================================================
+# External Services Configuration
+# =============================================================================
+external:
+  openai:
+    model: "gpt-4"
+    baseUrl: ""
+
+# =============================================================================
+# Feature Flags
+# =============================================================================
+features:
+  # Development features (disabled by default)
+  seedDatabase: false
+  createBuckets: false
+  enableIngress: true
+  enableDebug: false
+  enableHotReload: false
+  enableMetrics: false
+
+# =============================================================================
+# Monitoring and Observability
+# =============================================================================
+monitoring:
+  # Prometheus metrics
+  prometheus:
+    enabled: false
+    port: 9090
+    path: /metrics
+  
+  # Logging configuration
+  logging:
+    level: info
+    format: json
+
+# =============================================================================
+# Backup and Maintenance
+# =============================================================================
+backup:
+  # Database backup configuration
+  postgres:
+    enabled: false
+    schedule: "0 2 * * *"  # Daily at 2 AM
+    retention: "7d"
+
+# =============================================================================
+# Job Configuration
+# =============================================================================
+jobs:
+  # Database migration job
+  prismaMigrate:
+    enabled: true
+    restartPolicy: Never
+    backoffLimit: 3
+  
+  # MinIO bootstrap job
+  minioBootstrap:
+    enabled: true
+    restartPolicy: Never
+    backoffLimit: 3
+  
+  # Database seeding job
+  dbSeed:
+    enabled: false  # Override in dev.yaml
+    restartPolicy: Never
+    backoffLimit: 1

@@ -1,0 +1,178 @@
+{{/*
+=============================================================================
+HouseScanner Agents Service Deployment
+=============================================================================
+This template deploys the FastAPI agents service that handles:
+- AI-powered house classification
+- Room type detection
+- Intelligent checklist generation  
+- Product analysis
+- Pros/cons evaluation using LangGraph pipeline
+*/}}
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "housescanner.fullname" . }}-agents-service
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "agents-service" "context" .) | nindent 4 }}
+  annotations:
+    kubernetes.io/description: "HouseScanner FastAPI AI agents service"
+spec:
+  replicas: {{ .Values.scaling.replicas.agentsService | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "housescanner.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: agents-service
+  
+  # Rolling update strategy (slower for AI service)
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  
+  template:
+    metadata:
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "agents-service" "context" .) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.global.imagePullSecrets | nindent 8 }}
+      {{- end }}
+      
+      securityContext:
+        {{- include "housescanner.podSecurityContext" . | nindent 8 }}
+      
+      # Init container to verify AI dependencies
+      initContainers:
+      - name: verify-openai-key
+        image: {{ include "housescanner.image" (dict "service" "agentsService" "context" .) }}
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+        command: 
+        - python
+        - -c
+        - |
+          import os
+          api_key = os.environ.get('OPENAI_API_KEY', '')
+          if not api_key or api_key == 'your-openai-api-key-here':
+              print("ERROR: OPENAI_API_KEY not set or using placeholder value")
+              print("Please set a valid OpenAI API key in your environment configuration")
+              exit(1)
+          print("OpenAI API key is configured")
+        envFrom:
+        - secretRef:
+            name: {{ include "housescanner.secretName" . }}
+      
+      containers:
+      - name: agents-service
+        image: {{ include "housescanner.image" (dict "service" "agentsService" "context" .) }}
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+        imagePullPolicy: {{ include "housescanner.imagePullPolicy" (dict "service" "agentsService" "context" .) }}
+        
+        ports:
+        - name: http
+          containerPort: {{ .Values.app.env.AGENTS_PORT | default 8000 }}
+          protocol: TCP
+        
+        # Environment variables
+        envFrom:
+        - configMapRef:
+            name: {{ include "housescanner.fullname" . }}-config
+        - secretRef:
+            name: {{ include "housescanner.secretName" . }}
+        
+        env:
+        - name: PYTHONPATH
+          value: "/app"
+        - name: HOST
+          value: {{ .Values.app.env.AGENTS_HOST | default "0.0.0.0" }}
+        - name: PORT
+          value: {{ .Values.app.env.AGENTS_PORT | default "8000" | quote }}
+        {{- if include "housescanner.isDev" . }}
+        - name: RELOAD
+          value: "false"  # Disable reload in containers
+        {{- end }}
+        
+        # Resource limits (AI service needs more resources)
+        resources:
+          {{- include "housescanner.resources" (dict "service" "agentsService" "context" .) | nindent 10 }}
+        
+        # Health checks (FastAPI health endpoint)
+        livenessProbe:
+          {{- include "housescanner.httpProbe" (dict "type" "liveness" "port" (.Values.app.env.AGENTS_PORT | default 8000) "path" "/health" "context" .) | nindent 10 }}
+        
+        readinessProbe:
+          {{- include "housescanner.httpProbe" (dict "type" "readiness" "port" (.Values.app.env.AGENTS_PORT | default 8000) "path" "/health" "context" .) | nindent 10 }}
+        
+        # Startup probe (AI models take time to load)
+        startupProbe:
+          httpGet:
+            path: /health
+            port: {{ .Values.app.env.AGENTS_PORT | default 8000 }}
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 30  # 5 minutes max startup time
+          successThreshold: 1
+        
+        securityContext:
+          {{- include "housescanner.containerSecurityContext" . | nindent 10 }}
+        
+        # Volume mounts
+        volumeMounts:
+        - name: tmp-volume
+          mountPath: /tmp
+        - name: model-cache
+          mountPath: /app/.cache
+      
+      volumes:
+      - name: tmp-volume
+        emptyDir: {}
+      - name: model-cache
+        emptyDir:
+          sizeLimit: 500Mi  # Cache for AI models
+      
+      restartPolicy: Always
+      dnsPolicy: ClusterFirst
+
+---
+{{/*
+=============================================================================
+Agents Service
+=============================================================================
+*/}}
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "housescanner.serviceName" (dict "component" "agents-service" "context" .) }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "agents-service" "context" .) | nindent 4 }}
+  annotations:
+    kubernetes.io/description: "HouseScanner AI agents service"
+    {{- if .Values.services.annotations }}
+    {{- toYaml .Values.services.annotations | nindent 4 }}
+    {{- end }}
+spec:
+  type: {{ .Values.services.type | default "ClusterIP" }}
+  ports:
+  - name: http
+    port: {{ .Values.services.ports.agentsService | default 8000 }}
+    targetPort: http
+    protocol: TCP
+  selector:
+    {{- include "housescanner.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: agents-service

@@ -1,0 +1,165 @@
+{{/*
+=============================================================================
+HouseScanner Deployment Notes
+=============================================================================
+This template generates post-deployment instructions and access information.
+It adapts based on the environment and shows relevant URLs and commands.
+*/}}
+
+🎉 HouseScanner has been successfully deployed!
+
+Environment: {{ include "housescanner.environment" . }}
+Namespace:   {{ .Values.namespace }}
+Release:     {{ .Release.Name }}
+
+{{- if include "housescanner.isDev" . }}
+
+📍 DEVELOPMENT ENVIRONMENT
+==========================
+
+🌐 Access URLs:
+{{- if .Values.features.enableIngress }}
+  Frontend:      http://{{ include "housescanner.ingressHost" (dict "service" "app" "context" .) }}
+  Backend API:   http://{{ include "housescanner.ingressHost" (dict "service" "api" "context" .) }}
+  Agents API:    http://{{ include "housescanner.ingressHost" (dict "service" "agents" "context" .) }}
+  {{- if include "housescanner.isLocal" . }}
+  MinIO Console: http://{{ include "housescanner.ingressHost" (dict "service" "minio" "context" .) }}
+  {{- end }}
+
+💡 Add these entries to your /etc/hosts file:
+  {{- if include "housescanner.isDev" . }}
+  <minikube-ip> {{ include "housescanner.ingressHost" (dict "service" "app" "context" .) }}
+  <minikube-ip> {{ include "housescanner.ingressHost" (dict "service" "api" "context" .) }}
+  <minikube-ip> {{ include "housescanner.ingressHost" (dict "service" "agents" "context" .) }}
+  <minikube-ip> {{ include "housescanner.ingressHost" (dict "service" "minio" "context" .) }}
+
+🔗 Get Minikube IP with: minikube ip
+🔗 Alternative: Run 'minikube tunnel' in another terminal
+  {{- end }}
+{{- else }}
+📝 Ingress is disabled. Use port-forwarding:
+  kubectl port-forward service/{{ include "housescanner.serviceName" (dict "component" "client-pwa" "context" .) }} 3001:80 -n {{ .Values.namespace }}
+  kubectl port-forward service/{{ include "housescanner.serviceName" (dict "component" "backend" "context" .) }} 3000:3000 -n {{ .Values.namespace }}
+  kubectl port-forward service/{{ include "housescanner.serviceName" (dict "component" "agents-service" "context" .) }} 8000:8000 -n {{ .Values.namespace }}
+{{- end }}
+
+{{- if include "housescanner.isLocal" . }}
+
+🔑 MinIO Credentials:
+  Username: {{ .Values.minio.rootUser }}
+  Password: {{ .Values.minio.rootPassword }}
+  Bucket:   {{ .Values.minio.bucket }}
+
+{{- end }}
+
+🛠️  Development Commands:
+  make dev-logs          # View application logs
+  make dev-status        # Check deployment status
+  make minio-console     # Show MinIO access info  
+  make dev-port-forward  # Set up port forwarding
+  make dev-clean         # Clean up deployment
+
+📊 Database Access:
+  kubectl port-forward service/{{ include "housescanner.serviceName" (dict "component" "postgres" "context" .) }} 5432:5432 -n {{ .Values.namespace }}
+  Connection: postgresql://{{ .Values.database.postgres.username }}:<password>@localhost:5432/{{ .Values.database.postgres.name }}
+
+{{- else }}
+
+🚀 PRODUCTION ENVIRONMENT
+==========================
+
+🌐 Access URLs:
+  Frontend:    https://{{ include "housescanner.ingressHost" (dict "service" "app" "context" .) }}
+  Backend API: https://{{ include "housescanner.ingressHost" (dict "service" "api" "context" .) }}
+  Agents API:  https://{{ include "housescanner.ingressHost" (dict "service" "agents" "context" .) }}
+
+🔒 TLS Status:
+  {{- if .Values.ingress.tls.enabled }}
+  ✅ TLS is enabled with certificate: {{ .Values.ingress.tls.secretName }}
+  {{- else }}
+  ⚠️  TLS is not configured - consider enabling HTTPS
+  {{- end }}
+
+🛠️  Production Commands:
+  make prod-logs         # View application logs
+  make prod-status       # Check deployment status
+  helm status {{ .Release.Name }} -n {{ .Values.namespace }}  # Helm release status
+
+{{- end }}
+
+📋 DEPLOYMENT STATUS
+===================
+
+Services deployed:
+{{- if include "housescanner.isLocal" . }}
+✅ PostgreSQL     - Database
+✅ Redis          - Cache  
+✅ MinIO          - Object Storage
+{{- else }}
+🔗 PostgreSQL     - External ({{ .Values.external.postgres.host | default "configured" }})
+🔗 Redis          - External ({{ .Values.external.redis.host | default "configured" }})
+🔗 S3             - External ({{ .Values.external.s3.bucket | default "configured" }})
+{{- end }}
+✅ Backend        - NestJS API
+✅ Agents Service - FastAPI AI Pipeline
+✅ Frontend       - React PWA
+
+🔍 MONITORING
+=============
+
+Check deployment:
+  kubectl get pods -n {{ .Values.namespace }}
+  kubectl get services -n {{ .Values.namespace }}
+  kubectl get ingress -n {{ .Values.namespace }}
+
+View logs:
+  kubectl logs -f deployment/{{ include "housescanner.fullname" . }}-backend -n {{ .Values.namespace }}
+  kubectl logs -f deployment/{{ include "housescanner.fullname" . }}-agents-service -n {{ .Values.namespace }}
+  kubectl logs -f deployment/{{ include "housescanner.fullname" . }}-client-pwa -n {{ .Values.namespace }}
+
+🐛 TROUBLESHOOTING
+==================
+
+Common issues:
+
+1. Services not starting:
+   kubectl describe pods -n {{ .Values.namespace }}
+
+2. Database connection issues:
+   kubectl logs job/{{ include "housescanner.jobName" (dict "job" "prisma-migrate" "context" .) }} -n {{ .Values.namespace }}
+
+3. AI agents not working:
+   - Check OpenAI API key in secrets
+   - Verify agents service logs for API errors
+
+{{- if include "housescanner.isDev" . }}
+
+4. Ingress not working:
+   - Ensure minikube ingress addon is enabled: minikube addons enable ingress
+   - Check ingress controller: kubectl get pods -n ingress-nginx
+
+5. Images not found:
+   - Build images: make build ENV=dev
+   - Check minikube docker-env: eval $(minikube docker-env)
+
+{{- end }}
+
+Need help? Check the documentation or run:
+  kubectl describe pod <pod-name> -n {{ .Values.namespace }}
+
+🎯 NEXT STEPS
+=============
+
+{{- if include "housescanner.isDev" . }}
+1. Upload some house images via the frontend
+2. Test the AI analysis pipeline
+3. Check the generated reports
+4. Monitor resource usage: kubectl top pods -n {{ .Values.namespace }}
+{{- else }}
+1. Configure DNS to point to your ingress
+2. Set up monitoring and alerting
+3. Configure backup strategies
+4. Review security settings
+{{- end }}
+
+Happy house scanning! 🏠✨

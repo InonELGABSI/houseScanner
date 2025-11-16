@@ -1,0 +1,361 @@
+# =============================================================================
+# HouseScanner Development Environment Configuration
+# =============================================================================
+# This file defines the configuration for the development environment.
+# It uses local Kubernetes resources (minikube) instead of managed cloud services.
+
+# Environment metadata
+environment: dev
+namespace: housescanner-dev
+
+# =============================================================================
+# Service Account Configuration
+# =============================================================================
+
+serviceAccount:
+  # Basic service account for development (no IRSA)
+  create: true
+  name: housescanner-backend
+  annotations: {}
+
+# Domain configuration for local development
+domain:
+  # Main application domain (will be used in ingress)
+  app: "housescanner.dev.local"
+  # API domain (backend services)
+  api: "api.housescanner.dev.local"
+  # Agents service domain
+  agents: "agents.housescanner.dev.local"
+  # MinIO storage API (for serving files)
+  minio: "minio.housescanner.dev.local"
+  # MinIO admin console
+  minioConsole: "minio-console.housescanner.dev.local"
+
+# =============================================================================
+# Infrastructure Configuration
+# =============================================================================
+
+infrastructure:
+  # Mode determines which resources to deploy
+  # "local" = deploy PostgreSQL, Redis, MinIO as StatefulSets in cluster
+  # "managed" = use external cloud services (RDS, ElastiCache, S3)
+  mode: local
+  
+  # Storage class for persistent volumes (use default for minikube)
+  storageClass: "standard"
+
+# =============================================================================
+# Application Images Configuration
+# =============================================================================
+
+images:
+  # Image tag - use "dev" for local development
+  tag: dev
+  
+  # Pull policy - "Never" uses local images built with minikube docker-env
+  pullPolicy: Never
+  
+  # Registry prefix (empty for local development)
+  registry: ""
+  
+  # Individual service image configurations
+  clientPwa:
+    repository: housescanner-client-pwa
+    tag: dev
+  
+  backend:
+    repository: housescanner-backend
+    tag: dev
+  
+  agentsService:
+    repository: housescanner-agents-service
+    tag: dev
+
+# =============================================================================
+# Resource Limits (Development - Small)
+# =============================================================================
+
+resources:
+  # Default resource limits for all services
+  default:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  # Service-specific resource overrides
+  clientPwa:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  
+  backend:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  
+  agentsService:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 2Gi
+  
+  # Database resources
+  postgres:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  # Redis resources
+  redis:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  
+  # MinIO resources
+  minio:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# =============================================================================
+# Storage Configuration (Development - Small PVCs)
+# =============================================================================
+
+storage:
+  # PostgreSQL database storage
+  postgres:
+    size: 2Gi
+    accessMode: ReadWriteOnce
+  
+  # Redis persistence storage
+  redis:
+    size: 1Gi
+    accessMode: ReadWriteOnce
+  
+  # MinIO object storage
+  minio:
+    size: 5Gi
+    accessMode: ReadWriteOnce
+
+# =============================================================================
+# Database Configuration
+# =============================================================================
+
+database:
+  # PostgreSQL configuration for development
+  postgres:
+    # Database name
+    name: housescanner_dev
+    # Username (will be stored in secret)
+    username: housescanner
+    # Password (will be stored in secret) - simple for dev
+    password: devpassword123
+    # Host (service name when running in cluster)
+    host: postgres-service
+    # Port
+    port: 5432
+
+# =============================================================================
+# Redis Configuration
+# =============================================================================
+
+redis:
+  # Redis configuration for development
+  # Password (will be stored in secret) - simple for dev
+  password: devredis123
+  # Host (service name when running in cluster)
+  host: redis-service
+  # Port
+  port: 6379
+  # Database number
+  db: 0
+
+# =============================================================================
+# MinIO Configuration (S3-compatible storage)
+# =============================================================================
+
+minio:
+  # MinIO configuration for development
+  # Root user credentials (for admin console)
+  rootUser: minio
+  rootPassword: minio123
+  # Access keys used by application services (keep in sync with root credentials above for dev)
+  accessKey: minio
+  secretKey: minio123
+  # Host (service name when running in cluster)
+  host: minio-service
+  # Port
+  port: 9000
+  # Console port for admin UI
+  consolePort: 9001
+  # Default bucket name
+  bucket: housescanner
+  # Region
+  region: us-east-1
+
+# =============================================================================
+# Application Configuration
+# =============================================================================
+
+app:
+  # Environment variables for the application
+  env:
+    # Node environment
+    NODE_ENV: development
+    
+    # Base URLs for frontend
+    PUBLIC_BASE_URL: "http://housescanner.dev.local"
+    PUBLIC_API_URL: "http://api.housescanner.dev.local"
+    PUBLIC_AGENTS_URL: "http://agents.housescanner.dev.local"
+    
+    # Backend configuration
+    BACKEND_PORT: 3000
+    BACKEND_HOST: "0.0.0.0"
+    
+    # Agents service configuration
+    AGENTS_PORT: 8000
+    AGENTS_HOST: "0.0.0.0"
+    
+    # CORS configuration for development
+    CORS_ORIGIN: "*"
+    
+    # File upload limits
+    MAX_FILE_SIZE: "50mb"
+
+    # Health check endpoints
+    HEALTH_CHECK_PATH: "/api/v1/healthz"
+    READINESS_CHECK_PATH: "/api/v1/healthz"
+    LIVENESS_CHECK_PATH: "/api/v1/healthz"
+    
+    # JWT configuration (simple for dev)
+    JWT_SECRET: "dev-jwt-secret-key"
+    JWT_EXPIRES_IN: "7d"
+    JWT_ISSUER: "house-scanner"
+    JWT_AUDIENCE: "house-scanner-users"
+
+    # Storage configuration overrides for local MinIO
+    STORAGE_USE_SSL: "false"
+    STORAGE_PUBLIC_URL: "http://minio.housescanner.dev.local/housescanner"
+
+# =============================================================================
+# External API Configuration
+# =============================================================================
+
+external:
+  # OpenAI API configuration
+  openai:
+    # API key (will be stored in secret) - add your key here
+    apiKey: "dev-openai-api-key"
+    # Model to use
+    model: "gpt-4"
+    # Base URL (optional, for custom endpoints)
+    baseUrl: ""
+
+# =============================================================================
+# Development Features
+# =============================================================================
+
+features:
+  # Enable database seeding with sample data
+  seedDatabase: true
+  
+  # Enable MinIO bucket creation and policy setup
+  createBuckets: true
+  
+  # Enable ingress controller (for local domain access)
+  enableIngress: true
+  
+  # Enable development tools and debug endpoints
+  enableDebug: true
+  
+  # Enable hot reload for development (if supported)
+  enableHotReload: false
+  
+  # Enable metrics collection
+  enableMetrics: false
+
+# =============================================================================
+# Ingress Configuration
+# =============================================================================
+
+ingress:
+  # Ingress class (nginx for minikube)
+  className: nginx
+  
+  # Enable TLS (false for local dev)
+  tls:
+    enabled: false
+    certificateArn: ""  # Not used in dev
+  
+  # Annotations for ingress
+  annotations:
+    # Increase body size for file uploads
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    # Enable CORS for development
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+
+# =============================================================================
+# Health Checks and Probes
+# =============================================================================
+
+healthChecks:
+  # Liveness probe settings
+  liveness:
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  
+  # Readiness probe settings
+  readiness:
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+# =============================================================================
+# Scaling Configuration
+# =============================================================================
+
+scaling:
+  # Replica counts for development (small)
+  replicas:
+    clientPwa: 1
+    backend: 1
+    agentsService: 1
+  
+  # Horizontal Pod Autoscaler (disabled for dev)
+  hpa:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 70
+
+# =============================================================================
+# Security Configuration (Relaxed for Development)
+# =============================================================================
+security:
+  # Pod Security Context - Very permissive for development
+  podSecurityContext: {}
+  containerSecurityContext: {}

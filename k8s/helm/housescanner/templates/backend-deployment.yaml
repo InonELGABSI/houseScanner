@@ -1,0 +1,192 @@
+{{/*
+=============================================================================
+HouseScanner Backend Deployment  
+=============================================================================
+This template deploys the NestJS backend API service that handles:
+- REST API endpoints
+- Database operations via Prisma
+- Authentication and authorization
+- File upload processing
+- Communication with agents service
+*/}}
+
+{{- $healthPath := .Values.app.env.HEALTH_CHECK_PATH | default "/api/v1/healthz" -}}
+{{- $readinessPath := .Values.app.env.READINESS_CHECK_PATH | default $healthPath -}}
+{{- $livenessPath := .Values.app.env.LIVENESS_CHECK_PATH | default $healthPath -}}
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "housescanner.fullname" . }}-backend
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "backend" "context" .) | nindent 4 }}
+  annotations:
+    # Deployment description
+    kubernetes.io/description: "HouseScanner NestJS backend API service"
+spec:
+  replicas: {{ .Values.scaling.replicas.backend | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "housescanner.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
+  
+  # Rolling update strategy
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0  # Ensure zero downtime
+  
+  template:
+    metadata:
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "backend" "context" .) | nindent 8 }}
+      annotations:
+        # Force pod restart if ConfigMap or Secret changes
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.global.imagePullSecrets | nindent 8 }}
+      {{- end }}
+      
+      # Service Account (for IRSA in production)
+      {{- if .Values.serviceAccount.create }}
+      serviceAccountName: {{ .Values.serviceAccount.name | default (include "housescanner.fullname" .) }}
+      {{- end }}
+      
+      # Security context for the pod
+      securityContext:
+        {{- include "housescanner.podSecurityContext" . | nindent 8 }}
+      
+      # Init container to wait for database
+      initContainers:
+      - name: wait-for-database
+        image: postgres:15-alpine
+        # Override security context for this init container
+        securityContext:
+          runAsNonRoot: false
+          runAsUser: 0  # postgres image runs as root
+        command: 
+        - sh
+        - -c
+        - |
+          echo "Waiting for PostgreSQL to be ready..."
+          until pg_isready -h {{ include "housescanner.databaseHost" . }} -p {{ .Values.database.postgres.port | default 5432 }} -U {{ .Values.database.postgres.username | default "housescanner" }}; do
+            echo "Database not ready, waiting..."
+            sleep 2
+          done
+          echo "Database is ready!"
+        env:
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "housescanner.secretName" . }}
+              key: DB_PASSWORD
+      
+      containers:
+      - name: backend
+        image: {{ include "housescanner.image" (dict "service" "backend" "context" .) }}
+        imagePullPolicy: {{ include "housescanner.imagePullPolicy" (dict "service" "backend" "context" .) }}
+        command:
+          {{- toYaml (list "node") | nindent 10 }}
+        args:
+          {{- toYaml (list "dist/main") | nindent 10 }}
+        
+        # Container ports
+        ports:
+        - name: http
+          containerPort: {{ .Values.app.env.BACKEND_PORT | default 3000 }}
+          protocol: TCP
+        
+        # Environment variables from ConfigMap
+        envFrom:
+        - configMapRef:
+            name: {{ include "housescanner.fullname" . }}-config
+        - secretRef:
+            name: {{ include "housescanner.secretName" . }}
+        
+        # Additional environment variables
+        env:
+        - name: NODE_ENV
+          {{- if include "housescanner.isDev" . }}
+          value: "development"
+          {{- else }}
+          value: "production"
+          {{- end }}
+        - name: PORT
+          value: {{ .Values.app.env.BACKEND_PORT | default "3000" | quote }}
+        
+        # Resource limits
+        resources:
+          {{- include "housescanner.resources" (dict "service" "backend" "context" .) | nindent 10 }}
+        
+        # Health checks
+        livenessProbe:
+          {{- include "housescanner.httpProbe" (dict "type" "liveness" "port" (.Values.app.env.BACKEND_PORT | default 3000) "path" $livenessPath "context" .) | nindent 10 }}
+        
+        readinessProbe:
+          {{- include "housescanner.httpProbe" (dict "type" "readiness" "port" (.Values.app.env.BACKEND_PORT | default 3000) "path" $readinessPath "context" .) | nindent 10 }}
+        
+        # Startup probe for slow startup
+        {{- if .Values.healthChecks.startup.enabled }}
+        startupProbe:
+          {{- include "housescanner.httpProbe" (dict "type" "startup" "port" (.Values.app.env.BACKEND_PORT | default 3000) "path" $healthPath "context" .) | nindent 10 }}
+        {{- end }}
+        
+        # Security context for container
+        securityContext:
+          {{- include "housescanner.containerSecurityContext" . | nindent 10 }}
+        
+        # Volume mounts for temporary files
+        volumeMounts:
+        - name: tmp-volume
+          mountPath: /tmp
+        - name: uploads-volume  
+          mountPath: /app/uploads
+      
+      # Volumes
+      volumes:
+      - name: tmp-volume
+        emptyDir: {}
+      - name: uploads-volume
+        emptyDir:
+          sizeLimit: 1Gi
+      
+      # Restart policy
+      restartPolicy: Always
+      
+      # DNS policy for service discovery
+      dnsPolicy: ClusterFirst
+
+---
+{{/*
+=============================================================================
+Backend Service
+=============================================================================
+*/}}
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "housescanner.serviceName" (dict "component" "backend" "context" .) }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "backend" "context" .) | nindent 4 }}
+  annotations:
+    kubernetes.io/description: "HouseScanner backend API service"
+    {{- if .Values.services.annotations }}
+    {{- toYaml .Values.services.annotations | nindent 4 }}
+    {{- end }}
+spec:
+  type: {{ .Values.services.type | default "ClusterIP" }}
+  ports:
+  - name: http
+    port: {{ .Values.services.ports.backend | default 3000 }}
+    targetPort: http
+    protocol: TCP
+  selector:
+    {{- include "housescanner.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: backend

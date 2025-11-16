@@ -1,0 +1,28 @@
+# =============================================================================
+# HouseScanner Local Development Overrides (Optional)
+# =============================================================================
+# Copy this file to dev.local.yaml to use port-forwarding mode
+# This file is gitignored and won't be committed
+#
+# Usage:
+#   cp dev.local.yaml.example dev.local.yaml
+#   make dev-upgrade  # Helm will automatically use dev.local.yaml if it exists
+#   make dev-ports    # Start port-forwarding
+
+# =============================================================================
+# Port-Forward Mode Configuration
+# =============================================================================
+# When using port-forwarding (make dev-ports), the frontend needs to access
+# backend services via localhost URLs instead of Ingress hostnames
+
+app:
+  env:
+    # Frontend URLs - use localhost when port-forwarding
+    PUBLIC_API_URL: "http://localhost:3000"
+    PUBLIC_AGENTS_URL: "http://localhost:8000"
+    
+    # Optional: If you want the frontend on localhost too
+    # PUBLIC_BASE_URL: "http://localhost:3001"
+
+# NOTE: After changing this file, run:
+#   make dev-upgrade    # Rebuild and redeploy with new config

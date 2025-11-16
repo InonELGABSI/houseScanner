@@ -26,15 +26,27 @@ export class StorageService {
     this.bucket = storage.bucket;
     this.publicUrl = storage.publicUrl;
     this.endpoint = storage.endpoint;
-    this.client = new S3Client({
+    
+    // Build S3 client configuration
+    const s3Config: any = {
       region: storage.region,
       endpoint: storage.endpoint || undefined,
       forcePathStyle: true,
-      credentials: {
+    };
+    
+    // Only add credentials if explicitly provided (for MinIO/local dev)
+    // In production with IRSA, omit credentials to use IAM role
+    if (storage.accessKey && storage.secretKey) {
+      s3Config.credentials = {
         accessKeyId: storage.accessKey,
         secretAccessKey: storage.secretKey,
-      },
-    });
+      };
+      this.logger.log('Using explicit credentials for S3');
+    } else {
+      this.logger.log('Using IAM role (IRSA) for S3 authentication');
+    }
+    
+    this.client = new S3Client(s3Config);
   }
 
   async uploadObject(
@@ -166,7 +178,13 @@ export class StorageService {
 
     try {
       const url = new URL(this.publicUrl);
-      return ['localhost', '127.0.0.1'].includes(url.hostname);
+      const host = url.hostname;
+      if (['localhost', '127.0.0.1'].includes(host)) {
+        return true;
+      }
+      // Treat *.local domains (e.g. minikube ingress like minio.housescanner.dev.local)
+      // as safe public endpoints for development usage.
+      return host.endsWith('.local');
     } catch (error) {
       this.logger.warn(
         `Invalid STORAGE_PUBLIC_URL; falling back to signed URLs: ${

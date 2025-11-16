@@ -1,0 +1,70 @@
+{{/*
+=============================================================================
+PostgreSQL Service
+=============================================================================
+This service provides a stable network endpoint for PostgreSQL database access.
+The service behavior changes based on infrastructure mode:
+
+- Local mode (dev): Routes traffic to PostgreSQL StatefulSet pods
+- Managed mode (prod): Can route to external RDS endpoint
+
+Services in Kubernetes provide:
+- Stable DNS names (postgres-service.namespace.svc.cluster.local)
+- Load balancing across multiple pods (if replicated)
+- Service discovery for other applications
+*/}}
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "housescanner.serviceName" (dict "component" "postgres" "context" .) }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "postgres" "context" .) | nindent 4 }}
+  annotations:
+    # Enable topology-aware traffic routing (keeps traffic in same zone when possible)
+    service.kubernetes.io/topology-mode: auto
+    
+    # Service description
+    kubernetes.io/description: "PostgreSQL database service for HouseScanner"
+    
+    # Infrastructure mode annotation
+    housescanner.io/infrastructure-mode: {{ include "housescanner.infraMode" . }}
+    
+    {{- if include "housescanner.isLocal" . }}
+    # Development-specific annotations
+    housescanner.io/database-type: "local-postgresql"
+    {{- else }}
+    # Production-specific annotations  
+    housescanner.io/database-type: "managed-postgresql"
+    {{- end }}
+spec:
+  {{- if include "housescanner.isLocal" . }}
+  # Service type - ClusterIP for local PostgreSQL pods
+  type: ClusterIP
+  
+  # Ports configuration
+  ports:
+  - name: postgres
+    port: {{ .Values.services.ports.postgres | default 5432 }}
+    targetPort: postgres
+    protocol: TCP
+  
+  # Local mode: Select PostgreSQL StatefulSet pods
+  selector:
+    {{- include "housescanner.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+  
+  # Session affinity to ensure consistent connections to the same pod
+  # Important for PostgreSQL to maintain connection state
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      # 3 hours timeout for database connections
+      timeoutSeconds: 10800
+  
+  {{- else }}
+  # Managed mode: ExternalName service pointing to RDS
+  type: ExternalName
+  externalName: {{ .Values.external.postgres.host | required "external.postgres.host is required for managed mode" }}
+  {{- end }}

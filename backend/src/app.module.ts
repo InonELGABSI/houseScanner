@@ -63,8 +63,8 @@ import { AdminModule } from './admin/admin.module';
         STORAGE_ENDPOINT: Joi.string().required(),
         STORAGE_BUCKET: Joi.string().required(),
         STORAGE_REGION: Joi.string().optional(),
-        STORAGE_ACCESS_KEY: Joi.string().required(),
-        STORAGE_SECRET_KEY: Joi.string().required(),
+        STORAGE_ACCESS_KEY: Joi.string().allow('').optional(), // Optional for IRSA
+        STORAGE_SECRET_KEY: Joi.string().allow('').optional(), // Optional for IRSA
         STORAGE_USE_SSL: Joi.boolean()
           .truthy('true')
           .falsy('false')
