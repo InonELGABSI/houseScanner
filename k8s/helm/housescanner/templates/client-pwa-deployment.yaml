@@ -1,0 +1,136 @@
+{{/*
+=============================================================================
+HouseScanner Client PWA Deployment
+=============================================================================
+This template deploys the React PWA frontend that provides:
+- Progressive Web App functionality
+- Image upload interface  
+- Scan results visualization
+- User authentication UI
+- Mobile-responsive design
+*/}}
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "housescanner.fullname" . }}-client-pwa
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "client-pwa" "context" .) | nindent 4 }}
+  annotations:
+    kubernetes.io/description: "HouseScanner React PWA frontend"
+spec:
+  replicas: {{ .Values.scaling.replicas.clientPwa | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "housescanner.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: client-pwa
+  
+  # Rolling update strategy
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  
+  template:
+    metadata:
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "client-pwa" "context" .) | nindent 8 }}
+      annotations:
+        # Force restart if config changes
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.global.imagePullSecrets | nindent 8 }}
+      {{- end }}
+      
+      # Security context
+      securityContext:
+        {{- include "housescanner.podSecurityContext" . | nindent 8 }}
+      
+      containers:
+      - name: client-pwa
+        image: {{ include "housescanner.image" (dict "service" "clientPwa" "context" .) }}
+        imagePullPolicy: {{ include "housescanner.imagePullPolicy" (dict "service" "clientPwa" "context" .) }}
+        
+        # Container port (nginx serves on 8080 in the prod image)
+        ports:
+        - name: http
+          containerPort: {{ .Values.services.targetPorts.clientPwa | default 80 }}
+          protocol: TCP
+        
+        # Environment variables (for runtime config)
+        envFrom:
+        - configMapRef:
+            name: {{ include "housescanner.fullname" . }}-config
+        
+        # Resource limits
+        resources:
+          {{- include "housescanner.resources" (dict "service" "clientPwa" "context" .) | nindent 10 }}
+        
+        # Health checks (nginx responds on root path)
+        livenessProbe:
+          {{- include "housescanner.httpProbe" (dict "type" "liveness" "port" (.Values.services.targetPorts.clientPwa | default 80) "path" "/" "context" .) | nindent 10 }}
+        
+        readinessProbe:
+          {{- include "housescanner.httpProbe" (dict "type" "readiness" "port" (.Values.services.targetPorts.clientPwa | default 80) "path" "/" "context" .) | nindent 10 }}
+        
+        # Security context
+        securityContext:
+          {{- include "housescanner.containerSecurityContext" . | nindent 10 }}
+          # Override for nginx-based image (runs as app user, uid 1000)
+          runAsUser: 1000
+          runAsGroup: 1000
+        
+        # Volume mounts
+        volumeMounts:
+        - name: tmp-volume
+          mountPath: /tmp
+        - name: cache-volume
+          mountPath: /var/cache/nginx
+        - name: run-volume
+          mountPath: /var/run
+      
+      # Volumes
+      volumes:
+      - name: tmp-volume
+        emptyDir: {}
+      - name: cache-volume
+        emptyDir: {}
+      - name: run-volume
+        emptyDir: {}
+      
+      restartPolicy: Always
+      dnsPolicy: ClusterFirst
+
+---
+{{/*
+=============================================================================
+Client PWA Service
+=============================================================================
+*/}}
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "housescanner.serviceName" (dict "component" "client-pwa" "context" .) }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "client-pwa" "context" .) | nindent 4 }}
+  annotations:
+    kubernetes.io/description: "HouseScanner frontend PWA service"
+    {{- if .Values.services.annotations }}
+    {{- toYaml .Values.services.annotations | nindent 4 }}
+    {{- end }}
+spec:
+  type: {{ .Values.services.type | default "ClusterIP" }}
+  ports:
+  - name: http
+    port: {{ .Values.services.ports.clientPwa | default 80 }}
+    targetPort: {{ .Values.services.targetPorts.clientPwa | default 80 }}
+    protocol: TCP
+  selector:
+    {{- include "housescanner.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: client-pwa

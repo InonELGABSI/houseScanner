@@ -1,0 +1,207 @@
+{{/*
+=============================================================================
+PostgreSQL StatefulSet for Development
+=============================================================================
+This template creates a PostgreSQL database StatefulSet for local development.
+StatefulSets are used for stateful applications that need:
+- Persistent storage
+- Stable network identities
+- Ordered deployment and scaling
+
+This is only deployed when infrastructure.mode is "local" (development).
+In production, we use managed databases like AWS RDS.
+*/}}
+
+{{- if eq (include "housescanner.isLocal" .) "true" }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "housescanner.fullname" . }}-postgres
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "postgres" "context" .) | nindent 4 }}
+  annotations:
+    housescanner.io/infrastructure-mode: local
+spec:
+  # Service name for stable network identity
+  serviceName: {{ include "housescanner.serviceName" (dict "component" "postgres" "context" .) }}
+  
+  # Number of replicas (always 1 for PostgreSQL)
+  replicas: 1
+  
+  # Update strategy for StatefulSets
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Update pods one at a time
+      partition: 0
+  
+  # Pod management policy
+  podManagementPolicy: OrderedReady
+  
+  # Selector to match pods
+  selector:
+    matchLabels:
+      {{- include "housescanner.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: postgres
+  
+  template:
+    metadata:
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "postgres" "context" .) | nindent 8 }}
+      annotations:
+        # Checksum of config to trigger restart on config changes
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      # Security context for the pod
+      securityContext:
+        {{- include "housescanner.podSecurityContext" . | nindent 8 }}
+        # PostgreSQL specific settings
+        fsGroup: 999  # postgres user group
+      
+      # Service account (use default)
+      serviceAccountName: default
+      
+      # Image pull secrets (if needed)
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      
+      initContainers:
+      - name: init-permissions
+        image: busybox:1.36
+        command:
+        - sh
+        - -c
+        - |
+          mkdir -p /var/lib/postgresql/data/pgdata
+          chown -R 999:999 /var/lib/postgresql/data
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+        volumeMounts:
+        - name: postgres-data
+          mountPath: /var/lib/postgresql/data
+      
+      containers:
+      - name: postgres
+        # PostgreSQL image
+        image: {{ .Values.thirdPartyImages.postgres.repository }}:{{ .Values.thirdPartyImages.postgres.tag }}
+        imagePullPolicy: {{ .Values.thirdPartyImages.postgres.pullPolicy }}
+        
+        # Container ports
+        ports:
+        - name: postgres
+          containerPort: 5432
+          protocol: TCP
+        
+        # Environment variables
+        env:
+        # PostgreSQL configuration from secrets
+        - name: POSTGRES_DB
+          valueFrom:
+            configMapKeyRef:
+              name: {{ include "housescanner.fullname" . }}-config
+              key: DB_NAME
+        - name: POSTGRES_USER
+          valueFrom:
+            configMapKeyRef:
+              name: {{ include "housescanner.fullname" . }}-config
+              key: DB_USERNAME
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "housescanner.secretName" . }}
+              key: DB_PASSWORD
+        
+        # PostgreSQL specific environment variables
+        - name: POSTGRES_INITDB_ARGS
+          value: "--auth-host=md5"
+        - name: POSTGRES_HOST_AUTH_METHOD
+          value: "md5"
+        - name: PGDATA
+          value: "/var/lib/postgresql/data/pgdata"
+        
+        # Resource limits
+        resources:
+          {{- include "housescanner.resources" (dict "service" "postgres" "context" .) | nindent 10 }}
+        
+        # Security context for the container
+        securityContext:
+          {{- include "housescanner.containerSecurityContext" . | nindent 10 }}
+          # PostgreSQL runs as postgres user (uid 999)
+          runAsUser: 999
+          runAsGroup: 999
+          runAsNonRoot: true
+        
+        # Volume mounts
+        volumeMounts:
+        - name: postgres-data
+          mountPath: /var/lib/postgresql/data
+        
+        # Health checks
+        livenessProbe:
+          {{- include "housescanner.tcpProbe" (dict "type" "liveness" "port" 5432 "context" .) | nindent 10 }}
+        
+        readinessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - exec pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" -h 127.0.0.1 -p 5432
+          {{- with .Values.healthChecks.readiness }}
+          initialDelaySeconds: {{ .initialDelaySeconds }}
+          periodSeconds: {{ .periodSeconds }}
+          timeoutSeconds: {{ .timeoutSeconds }}
+          failureThreshold: {{ .failureThreshold }}
+          successThreshold: {{ .successThreshold | default 1 }}
+          {{- end }}
+        
+        # Startup probe (PostgreSQL can be slow to start)
+        startupProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - exec pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" -h 127.0.0.1 -p 5432
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 30
+          successThreshold: 1
+      
+      # Node selection (optional)
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      
+      # Tolerations (optional)
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      
+      # Affinity (optional)
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  
+  # Volume claim templates for persistent storage
+  volumeClaimTemplates:
+  - metadata:
+      name: postgres-data
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "postgres" "context" .) | nindent 8 }}
+    spec:
+      accessModes:
+        - {{ .Values.storage.accessMode | default "ReadWriteOnce" }}
+      storageClassName: {{ .Values.infrastructure.storageClass | default "" | quote }}
+      resources:
+        requests:
+          storage: {{ .Values.storage.postgres.size | default "2Gi" }}
+
+{{- end }}

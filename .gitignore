@@ -11,14 +11,22 @@ venv/
 
 # Exclude actual env files with secrets
 .env
+.env.dev
 .env.prod
 **/.env
+**/.env.dev
 **/.env.prod
+
+# Kubernetes secrets files
+k8s/environments/*.secrets.yaml
+k8s/environments/secrets/
 
 # But allow all template files
 !.env.template
+!.env.dev.template
 !.env.prod.template
 !**/.env.template
+!**/.env.dev.template
 !**/.env.prod.template
 
 # Node/TypeScript
@@ -101,6 +109,26 @@ backend/prisma/.env
 *.iml
 *.swp
 
+# Kubernetes
+k8s/environments/*.local.yaml
+k8s/environments/dev.local.yaml
+k8s/environments/prod.local.yaml
+*.kubeconfig
+.kube/
+helm/*/charts/
+helm/*/tmpcharts/
+helm/*/*.tgz
+
+# Terraform
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform/
+.terraform.lock.hcl
+terraform.tfplan
+terraform.tfplan.*
+
 # Misc
 /tmp/
 **/tmp/
@@ -116,3 +144,8 @@ client-pwa/.env.*
 agents-service/.env.prod
 backend/.env.prod
 client-pwa/.env.prod
+k8s/environments/*.secrets.yaml
+k8s/environments/prod.secrets.yaml
+
+# Terraform secrets
+k8s/terraform/**/secrets.tfvars

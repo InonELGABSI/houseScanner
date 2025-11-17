@@ -1,0 +1,42 @@
+# Terraform tfvars for production environment
+# Copy this file to terraform.tfvars and update if needed
+
+# AWS Configuration (from Ansible env.yaml)
+aws_region = "eu-central-1"
+name_prefix = "housescanner-prod"
+
+# EKS Configuration
+cluster_name        = "housescanner-prod"
+kubernetes_version  = "1.28"
+node_instance_types = ["t3.medium"]
+node_desired_size   = 2
+node_min_size       = 1
+node_max_size       = 5
+
+# RDS Configuration (from Ansible env.yaml)
+db_instance_class    = "db.t3.micro"
+db_allocated_storage = 20
+db_multi_az          = false
+# db_master_password = ""  # Leave commented to auto-generate or set from Ansible: "house_scan"
+
+# ElastiCache Configuration
+redis_node_type       = "cache.t3.micro"
+redis_num_cache_nodes = 1
+# redis_auth_token = "CHANGEME-SECURE-TOKEN"  # Leave commented to auto-generate
+
+# S3 Configuration (from Ansible env.yaml)
+s3_bucket_name = "housescanner-images-eu-20251019"  # From Ansible - globally unique
+
+# Network Configuration
+vpc_cidr           = "10.0.0.0/16"
+enable_nat_gateway = true
+single_nat_gateway = true  # Set to false for high availability (one NAT per AZ)
+
+# Domain Configuration
+domain_name = "housescanner.com"
+
+# Additional Tags
+additional_tags = {
+  Owner = "DevOps Team"
+  CostCenter = "Engineering"
+}

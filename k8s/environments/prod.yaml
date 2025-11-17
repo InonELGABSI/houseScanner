@@ -1,0 +1,497 @@
+# =============================================================================
+# HouseScanner Production Environment Configuration
+# =============================================================================
+# This file defines the configuration for the production environment.
+# It uses AWS managed services (RDS, ElastiCache, S3) provisioned via Terraform.
+
+# Environment metadata
+environment: prod
+namespace: housescanner-prod
+
+# =============================================================================
+# Service Account Configuration (AWS IRSA)
+# =============================================================================
+
+serviceAccount:
+  # Create service account with IRSA annotations
+  create: true
+  name: housescanner-backend
+  annotations:
+    # IAM Role ARN for S3 access (from Terraform output)
+    # Get with: cd terraform/environments/prod && terraform output -raw eks_s3_access_role_arn
+    eks.amazonaws.com/role-arn: "arn:aws:iam::230914977392:role/housescanner-prod-s3-access-role"  # SET THIS: arn:aws:iam::ACCOUNT_ID:role/housescanner-prod-s3-access-role
+
+# Domain configuration for production
+domain:
+  # Main application domain (configure DNS to point to LoadBalancer)
+  app: "housescanner.com"
+  # API domain
+  api: "api.housescanner.com"
+  # Agents service domain
+  agents: "agents.housescanner.com"
+  # MinIO console (lowercase for DNS RFC compliance, not deployed in prod but needed for ingress template)
+  minioConsole: "minioconsole.prod.local"
+
+# =============================================================================
+# Infrastructure Configuration
+# =============================================================================
+
+infrastructure:
+  # Mode determines which resources to deploy
+  # "managed" = use external AWS services (RDS, ElastiCache, S3)
+  # "local" = deploy databases in cluster (dev only)
+  mode: managed
+  
+  # Storage class for persistent volumes (from Terraform output)
+  storageClass: "ebs-gp3"  # AWS EBS gp3 (created by Terraform)
+
+# =============================================================================
+# Application Images Configuration
+# =============================================================================
+
+images:
+  # Registry prefix (from Ansible group_vars)
+  registry: "docker.io/inon11221"
+  
+  # Image tag - use git commit hash or version tag
+  # Use the actual tag from the build (check: docker images | grep housescanner)
+  tag: "fae4a70"  # Git commit hash from last build
+  
+  # Pull policy - Always pull from registry
+  pullPolicy: Always
+  
+  # Service-specific image configurations
+  clientPwa:
+    repository: "housescanner-client-pwa"
+    tag: "fae4a70-prod7"  # Built with current production LoadBalancer URLs
+  
+  backend:
+    repository: "housescanner-backend"
+    tag: "fae4a70-irsa"  # With IRSA support (optional credentials validation)
+  
+  agentsService:
+    repository: "housescanner-agents-service"
+    tag: "fae4a70"  # Match the built image tag
+
+# =============================================================================
+# Resource Limits (Production - Optimized for AWS)
+# =============================================================================
+
+resources:
+  # Default resource limits for all services
+  default:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 2Gi
+  
+  # Service-specific resource overrides
+  clientPwa:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  backend:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  agentsService:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# =============================================================================
+# External Services Configuration (AWS Managed Services)
+# =============================================================================
+
+external:
+  # PostgreSQL RDS configuration
+  postgres:
+    host: "housescanner-prod-postgres.cbks0uagqm29.eu-central-1.rds.amazonaws.com"
+    port: 5432
+    database: "house_scanner"
+    username: "housescanner_admin"
+    sslMode: "require"
+  
+  # ElastiCache Redis configuration
+  redis:
+    host: "master.housescanner-prod-redis.x5od9s.euc1.cache.amazonaws.com"
+    port: 6379
+    db: 0
+    tls: false
+  
+  # S3 configuration
+  s3:
+    endpoint: ""  # Empty for standard AWS S3
+    region: "eu-central-1"
+    bucket: "housescanner-images-eu-20251019"
+  
+  # OpenAI configuration
+  openai:
+    apiKey: ""  # Set in secrets.yaml
+    model: "gpt-4"
+    baseUrl: ""  # Empty for default OpenAI endpoint
+
+# =============================================================================
+# Legacy database/redis sections (kept for compatibility)
+# =============================================================================
+
+database:
+  # PostgreSQL RDS configuration
+  postgres:
+    # Database name (from Terraform - default is 'housescanner' without underscore)
+    name: housescanner
+    # Username (from Terraform - default is 'postgres' for RDS master user)
+    username: postgres
+    # RDS endpoint (from Terraform output - hostname only, no port)
+    # Get with: cd terraform/environments/prod && terraform output -raw rds_endpoint | cut -d: -f1
+    host: "housescanner-prod-postgres.cbks0uagqm29.eu-central-1.rds.amazonaws.com"
+    # Port
+    port: 5432
+    # SSL mode (required for RDS)
+    sslMode: "require"
+    # Connection pool settings
+    maxConnections: 100
+    # Enable connection pooling
+    pooling: true
+
+# =============================================================================
+# AWS ElastiCache Configuration (External Managed Service)
+# =============================================================================
+
+redis:
+  # ElastiCache Redis configuration
+  # Host (from Terraform output)
+  # Get with: cd terraform/environments/prod && terraform output -raw redis_endpoint
+  host: "master.housescanner-prod-redis.x5od9s.euc1.cache.amazonaws.com"
+  # Port (from Ansible env.yaml)
+  port: 6379
+  # Database number
+  db: 0
+  # SSL/TLS (if enabled on ElastiCache)
+  tls: true
+  # Connection timeout
+  connectTimeout: 5000
+  # Max retries
+  maxRetries: 3
+
+# =============================================================================
+# AWS S3 Configuration (External Managed Service)
+# =============================================================================
+
+s3:
+  # S3 bucket configuration
+  # Bucket name (from Ansible env.yaml, now managed by Terraform)
+  bucket: "housescanner-images-eu-20251019"
+  # AWS region (from Ansible env.yaml)
+  region: "eu-central-1"
+  # Endpoint (leave empty for standard S3)
+  endpoint: ""
+  # Use SSL
+  useSSL: true
+  # CloudFront distribution (optional - for CDN)
+  cloudFrontUrl: ""  # OPTIONAL: Add CloudFront distribution URL
+
+# =============================================================================
+# Application Configuration
+# =============================================================================
+
+app:
+  # Environment variables for the application
+  env:
+    # Node environment
+    NODE_ENV: production
+    
+    # Base URLs (LoadBalancer URLs - automatically updated)
+    PUBLIC_BASE_URL: "http://k8s-housesca-housesca-062cd2c678-72302be30517949f.elb.eu-central-1.amazonaws.com"
+    PUBLIC_API_URL: "http://k8s-housesca-housesca-e72fc49735-084caa21a83eac39.elb.eu-central-1.amazonaws.com:3000"
+    PUBLIC_AGENTS_URL: "http://k8s-housesca-housesca-79ada97ad7-819bcac45a28143c.elb.eu-central-1.amazonaws.com:8000"
+    
+    # Backend configuration
+    BACKEND_PORT: 3000
+    BACKEND_HOST: "0.0.0.0"
+    
+    # Agents service configuration
+    AGENTS_PORT: 8000
+    AGENTS_HOST: "0.0.0.0"
+    
+    # CORS configuration (allow client PWA origin - JSON array format for agents service)
+    CORS_ORIGINS: '["http://k8s-housesca-housesca-062cd2c678-72302be30517949f.elb.eu-central-1.amazonaws.com"]'
+    
+    # Storage configuration (S3 via IRSA - no credentials needed)
+    STORAGE_PROVIDER: "s3"
+    STORAGE_ENDPOINT: "https://s3.eu-central-1.amazonaws.com"
+    STORAGE_BUCKET: "housescanner-images-eu-20251019"
+    STORAGE_REGION: "eu-central-1"
+    STORAGE_USE_SSL: "true"
+    
+    # File upload limits
+    MAX_FILE_SIZE: "100mb"
+
+    # Health check endpoints (controller is at /healthz with global prefix /api/v1)
+    HEALTH_CHECK_PATH: "/api/v1/healthz"
+    READINESS_CHECK_PATH: "/api/v1/healthz"
+    LIVENESS_CHECK_PATH: "/api/v1/healthz"
+    
+    # Logging
+    LOG_LEVEL: "info"
+    LOG_FORMAT: "json"
+    
+    # Feature flags
+    ENABLE_METRICS: "true"
+    ENABLE_TRACING: "true"
+
+  # Backend-specific environment variables
+  backend:
+    # Database configuration (uses AWS RDS)
+    DATABASE_URL: ""  # Constructed from database config above
+    DATABASE_HOST: ""  # SET THIS: RDS endpoint
+    DATABASE_PORT: "5432"
+    DATABASE_NAME: "house_scanner"
+    DATABASE_USER: "housescanner_admin"
+    DATABASE_SSL: "true"
+    DATABASE_POOL_MIN: "2"
+    DATABASE_POOL_MAX: "10"
+    
+    # Redis configuration (uses AWS ElastiCache)
+    REDIS_HOST: ""  # SET THIS: ElastiCache endpoint
+    REDIS_PORT: "6379"
+    REDIS_DB: "0"
+    REDIS_TLS: "true"
+    
+    # Storage configuration (uses AWS S3)
+    STORAGE_PROVIDER: "s3"
+    STORAGE_ENDPOINT: "https://s3.eu-central-1.amazonaws.com"
+    STORAGE_BUCKET: "housescanner-images-eu-20251019"
+    STORAGE_REGION: "eu-central-1"
+    STORAGE_USE_SSL: "true"
+    STORAGE_PUBLIC_URL: ""  # OPTIONAL: CloudFront URL or S3 public URL
+    
+    # JWT configuration (use strong secret in production)
+    JWT_SECRET: ""  # SET IN SECRETS FILE
+    JWT_EXPIRES_IN: "24h"
+    JWT_REFRESH_EXPIRES_IN: "7d"
+    
+    # Rate limiting
+    RATE_LIMIT_WINDOW: "15m"
+    RATE_LIMIT_MAX: "100"
+
+  # Agents service environment variables
+  agents:
+    # Storage configuration (uses AWS S3)
+    STORAGE_BUCKET: "housescanner-images-eu-20251019"
+    STORAGE_REGION: "eu-central-1"
+    
+    # AI/ML configuration
+    OPENAI_API_KEY: ""  # SET IN SECRETS FILE
+    LANGCHAIN_API_KEY: ""  # SET IN SECRETS FILE
+    LANGSMITH_API_KEY: ""  # SET IN SECRETS FILE
+    
+    # Processing configuration
+    MAX_WORKERS: "4"
+    TASK_TIMEOUT: "300"
+    
+    # Model configuration
+    DEFAULT_MODEL: "gpt-4"
+    VISION_MODEL: "gpt-4-vision-preview"
+
+# =============================================================================
+# Features Configuration
+# =============================================================================
+
+features:
+  # Enable ingress
+  enableIngress: true
+  
+  # Enable TLS/HTTPS (requires cert in ACM or cert-manager)
+  enableTLS: false  # Set to true after obtaining certificate
+  
+  # Enable debug mode
+  enableDebug: false
+  
+  # Enable database seeding
+  seedDatabase: false
+  
+  # Enable bucket creation (S3 managed externally)
+  createBuckets: false
+  
+  # Enable metrics/monitoring
+  enableMetrics: true
+  
+  # Enable horizontal pod autoscaling
+  enableHPA: true
+
+# =============================================================================
+# Ingress Configuration (AWS ALB)
+# =============================================================================
+
+ingress:
+  # Ingress class (alb for AWS EKS)
+  className: "alb"
+  
+  # TLS configuration
+  tls:
+    enabled: false  # Set to true after creating ACM certificate
+    # ACM certificate ARN (create in AWS Certificate Manager)
+    # Get ARN: aws acm list-certificates --region eu-central-1
+    certificateArn: ""  # SET THIS: arn:aws:acm:eu-central-1:ACCOUNT_ID:certificate/xxxxx
+  
+  # ALB-specific annotations
+  annotations:
+    # File upload size limit
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=60
+    # Health check
+    alb.ingress.kubernetes.io/success-codes: "200,301,302"
+
+# =============================================================================
+# Scaling Configuration
+# =============================================================================
+
+scaling:
+  # Initial replica counts (before autoscaling kicks in)
+  replicas:
+    clientPwa: 1     # Frontend replicas (reduced for t3.micro)
+    backend: 1       # Backend API replicas (reduced for t3.micro)
+    agentsService: 1 # AI agents replicas (reduced for t3.micro)
+
+# =============================================================================
+# Horizontal Pod Autoscaling
+# =============================================================================
+
+autoscaling:
+  # Backend HPA
+  backend:
+    enabled: false  # Disabled for t3.micro - enable when scaling up
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilization: 70
+    targetMemoryUtilization: 80
+  
+  # Agents service HPA
+  agentsService:
+    enabled: false  # Disabled for t3.micro - enable when scaling up
+    minReplicas: 1
+    maxReplicas: 2
+    targetCPUUtilization: 80
+  
+  # Frontend HPA
+  clientPwa:
+    enabled: false  # Disabled for t3.micro - enable when scaling up
+    minReplicas: 1
+    maxReplicas: 2
+    targetCPUUtilization: 70
+
+# =============================================================================
+# Service Configuration
+# =============================================================================
+
+services:
+  # Service type (LoadBalancer for AWS ELB/ALB)
+  type: LoadBalancer
+  
+  # Annotations for AWS Load Balancer Controller
+  annotations:
+    # CRITICAL: Make LoadBalancers internet-facing (not internal)
+    service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+    # Use Network Load Balancer for better performance
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+    # Enable cross-zone load balancing for high availability
+    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+    # Backend protocol
+    service.beta.kubernetes.io/aws-load-balancer-backend-protocol: "http"
+
+# =============================================================================
+# Monitoring & Observability
+# =============================================================================
+
+monitoring:
+  # Enable Prometheus metrics
+  prometheus:
+    enabled: true
+    port: 9090
+  
+  # Enable distributed tracing
+  tracing:
+    enabled: true
+    jaeger:
+      enabled: true
+      endpoint: ""  # SET THIS: Jaeger collector endpoint
+  
+  # Logging
+  logging:
+    level: "info"
+    format: "json"
+    # Send logs to CloudWatch
+    cloudWatch:
+      enabled: false
+      region: "eu-central-1"
+      logGroup: "/aws/eks/housescanner"
+
+# =============================================================================
+# Security Configuration
+# =============================================================================
+
+security:
+  # Pod security context
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  
+  # Container security context
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    capabilities:
+      drop:
+        - ALL
+  
+  # Network policies
+  networkPolicy:
+    enabled: true
+
+# =============================================================================
+# Backup & Disaster Recovery
+# =============================================================================
+
+backup:
+  # Database backups (RDS automated backups)
+  database:
+    enabled: true
+    retention: 30  # days
+  
+  # S3 versioning and lifecycle
+  s3:
+    versioning: true
+    lifecycle:
+      enabled: true
+      transitionToIA: 30  # days
+      transitionToGlacier: 90  # days
+
+# =============================================================================
+# Jobs Configuration
+# =============================================================================
+
+jobs:
+  # Database migration job
+  prismaMigrate:
+    enabled: true
+    backoffLimit: 3
+    restartPolicy: "Never"
+    ttlSecondsAfterFinished: 3600

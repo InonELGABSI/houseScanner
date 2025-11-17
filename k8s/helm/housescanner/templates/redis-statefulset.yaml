@@ -1,0 +1,178 @@
+{{/*
+=============================================================================
+Redis StatefulSet (Development Only)
+=============================================================================
+This template deploys Redis for caching in development environments.
+In production, this is replaced by managed Redis (ElastiCache, etc.)
+
+Redis is used for:
+- Session storage
+- API response caching
+- Background job queues
+- Temporary data storage
+*/}}
+
+{{- if eq (include "housescanner.isLocal" .) "true" }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "housescanner.fullname" . }}-redis
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "redis" "context" .) | nindent 4 }}
+  annotations:
+    kubernetes.io/description: "Redis cache for development"
+spec:
+  serviceName: {{ include "housescanner.serviceName" (dict "component" "redis" "context" .) }}
+  replicas: 1  # Single instance for development
+  selector:
+    matchLabels:
+      {{- include "housescanner.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: redis
+  
+  template:
+    metadata:
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "redis" "context" .) | nindent 8 }}
+    spec:
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.global.imagePullSecrets | nindent 8 }}
+      {{- end }}
+      
+      securityContext:
+        {{- include "housescanner.podSecurityContext" . | nindent 8 }}
+        # Redis specific settings
+        fsGroup: 999  # redis group
+      
+      containers:
+      - name: redis
+        image: {{ .Values.thirdPartyImages.redis.repository }}:{{ .Values.thirdPartyImages.redis.tag }}
+        imagePullPolicy: {{ .Values.thirdPartyImages.redis.pullPolicy }}
+        
+        # Redis configuration
+        command:
+        - redis-server
+        - --requirepass
+        - $(REDIS_PASSWORD)
+        - --appendonly
+        - "yes"
+        - --appendfsync
+        - "everysec"
+        - --maxmemory
+        - "256mb"
+        - --maxmemory-policy
+        - "allkeys-lru"
+        - --save
+        - "900 1"  # Save snapshot if at least 1 key changed in 900 seconds
+        - --save  
+        - "300 10" # Save snapshot if at least 10 keys changed in 300 seconds
+        - --save
+        - "60 10000" # Save snapshot if at least 10000 keys changed in 60 seconds
+        
+        ports:
+        - name: redis
+          containerPort: 6379
+          protocol: TCP
+        
+        # Environment variables
+        env:
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "housescanner.secretName" . }}
+              key: REDIS_PASSWORD
+        
+        # Resource limits
+        resources:
+          {{- include "housescanner.resources" (dict "service" "redis" "context" .) | nindent 10 }}
+        
+        # Health checks
+        livenessProbe:
+          {{- include "housescanner.tcpProbe" (dict "type" "liveness" "port" 6379 "context" .) | nindent 10 }}
+        
+        readinessProbe:
+          exec:
+            command:
+            - redis-cli
+            - -a
+            - $(REDIS_PASSWORD)
+            - ping
+          initialDelaySeconds: {{ .Values.healthChecks.readiness.initialDelaySeconds }}
+          periodSeconds: {{ .Values.healthChecks.readiness.periodSeconds }}
+          timeoutSeconds: {{ .Values.healthChecks.readiness.timeoutSeconds }}
+          failureThreshold: {{ .Values.healthChecks.readiness.failureThreshold }}
+        
+        # Security context
+        securityContext:
+          {{- include "housescanner.containerSecurityContext" . | nindent 10 }}
+          # Override for Redis
+          runAsUser: 999  # redis user
+          runAsGroup: 999
+        
+        # Volume mounts
+        volumeMounts:
+        - name: redis-data
+          mountPath: /data
+        - name: redis-config
+          mountPath: /usr/local/etc/redis
+      
+      volumes:
+      - name: redis-config
+        emptyDir: {}
+      
+      restartPolicy: Always
+      dnsPolicy: ClusterFirst
+  
+  # Volume claim templates for persistent storage
+  volumeClaimTemplates:
+  - metadata:
+      name: redis-data
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "redis" "context" .) | nindent 8 }}
+    spec:
+      accessModes:
+      - {{ .Values.storage.redis.accessMode | default "ReadWriteOnce" }}
+      {{- if .Values.infrastructure.storageClass }}
+      storageClassName: {{ .Values.infrastructure.storageClass }}
+      {{- end }}
+      resources:
+        requests:
+          storage: {{ .Values.storage.redis.size | default "1Gi" }}
+
+---
+{{/*
+=============================================================================
+Redis Service
+=============================================================================
+*/}}
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "housescanner.serviceName" (dict "component" "redis" "context" .) }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "redis" "context" .) | nindent 4 }}
+  annotations:
+    kubernetes.io/description: "Redis cache service"
+    # Enable topology-aware traffic routing
+    service.kubernetes.io/topology-mode: auto
+spec:
+  type: {{ .Values.services.type | default "ClusterIP" }}
+  ports:
+  - name: redis
+    port: {{ .Values.services.ports.redis | default 6379 }}
+    targetPort: redis
+    protocol: TCP
+  selector:
+    {{- include "housescanner.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+  
+  # Session affinity for consistent connections
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 3600  # 1 hour
+
+{{- end }}

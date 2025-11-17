@@ -1,0 +1,282 @@
+{{/*
+=============================================================================
+MinIO StatefulSet (Development Only)
+=============================================================================
+This template deploys MinIO (S3-compatible object storage) for development.
+In production, this is replaced by managed S3 or compatible services.
+
+MinIO is used for:
+- House image storage
+- Scan result files
+- Generated reports
+- Temporary file uploads
+*/}}
+
+{{- if eq (include "housescanner.isLocal" .) "true" }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "housescanner.fullname" . }}-minio
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "minio" "context" .) | nindent 4 }}
+  annotations:
+    kubernetes.io/description: "MinIO object storage for development"
+spec:
+  serviceName: {{ include "housescanner.serviceName" (dict "component" "minio" "context" .) }}
+  replicas: 1  # Single instance for development
+  selector:
+    matchLabels:
+      {{- include "housescanner.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: minio
+  
+  template:
+    metadata:
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "minio" "context" .) | nindent 8 }}
+    spec:
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.global.imagePullSecrets | nindent 8 }}
+      {{- end }}
+      
+      securityContext:
+        {{- include "housescanner.podSecurityContext" . | nindent 8 }}
+      
+      containers:
+      - name: minio
+        image: {{ .Values.thirdPartyImages.minio.repository }}:{{ .Values.thirdPartyImages.minio.tag }}
+        imagePullPolicy: {{ .Values.thirdPartyImages.minio.pullPolicy }}
+        
+        # MinIO server command
+        command:
+        - /bin/bash
+        - -c
+        args:
+        - |
+          # Create data directory if it doesn't exist
+          mkdir -p /data
+          
+          # Start MinIO server
+          minio server /data \
+            --address :9000 \
+            --console-address :9001
+        
+        ports:
+        - name: api
+          containerPort: 9000
+          protocol: TCP
+        - name: console
+          containerPort: 9001
+          protocol: TCP
+        
+        # Environment variables
+        envFrom:
+        - secretRef:
+            name: {{ include "housescanner.fullname" . }}-minio-admin
+        
+        env:
+        - name: MINIO_BROWSER_REDIRECT_URL
+          value: "http://{{ include "housescanner.ingressHost" (dict "service" "minio" "context" .) }}"
+        - name: MINIO_SERVER_URL
+          value: "http://{{ include "housescanner.serviceName" (dict "component" "minio" "context" .) }}:9000"
+        
+        # Resource limits
+        resources:
+          {{- include "housescanner.resources" (dict "service" "minio" "context" .) | nindent 10 }}
+        
+        # Health checks
+        livenessProbe:  
+          httpGet:
+            path: /minio/health/live
+            port: 9000
+            scheme: HTTP
+          initialDelaySeconds: {{ .Values.healthChecks.liveness.initialDelaySeconds }}
+          periodSeconds: {{ .Values.healthChecks.liveness.periodSeconds }}
+          timeoutSeconds: {{ .Values.healthChecks.liveness.timeoutSeconds }}
+          failureThreshold: {{ .Values.healthChecks.liveness.failureThreshold }}
+        
+        readinessProbe:
+          httpGet:
+            path: /minio/health/ready
+            port: 9000
+            scheme: HTTP
+          initialDelaySeconds: {{ .Values.healthChecks.readiness.initialDelaySeconds }}
+          periodSeconds: {{ .Values.healthChecks.readiness.periodSeconds }}
+          timeoutSeconds: {{ .Values.healthChecks.readiness.timeoutSeconds }}
+          failureThreshold: {{ .Values.healthChecks.readiness.failureThreshold }}
+        
+        # Security context
+        securityContext:
+          {{- include "housescanner.containerSecurityContext" . | nindent 10 }}
+          # Override for MinIO
+          runAsUser: 1000  # minio user
+          runAsGroup: 1000
+        
+        # Volume mounts
+        volumeMounts:
+        - name: minio-data
+          mountPath: /data
+      
+      restartPolicy: Always
+      dnsPolicy: ClusterFirst
+  
+  # Volume claim templates for persistent storage
+  volumeClaimTemplates:
+  - metadata:
+      name: minio-data
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "minio" "context" .) | nindent 8 }}
+    spec:
+      accessModes:
+      - {{ .Values.storage.minio.accessMode | default "ReadWriteOnce" }}
+      {{- if .Values.infrastructure.storageClass }}
+      storageClassName: {{ .Values.infrastructure.storageClass }}
+      {{- end }}
+      resources:
+        requests:
+          storage: {{ .Values.storage.minio.size | default "5Gi" }}
+
+---
+{{/*
+=============================================================================
+MinIO Service
+=============================================================================
+*/}}
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "housescanner.serviceName" (dict "component" "minio" "context" .) }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "minio" "context" .) | nindent 4 }}
+  annotations:
+    kubernetes.io/description: "MinIO object storage service"
+    service.kubernetes.io/topology-mode: auto
+spec:
+  type: {{ .Values.services.type | default "ClusterIP" }}
+  ports:
+  - name: api
+    port: {{ .Values.services.ports.minio | default 9000 }}
+    targetPort: api
+    protocol: TCP
+  - name: console
+    port: {{ .Values.services.ports.minioConsole | default 9001 }}
+    targetPort: console
+    protocol: TCP
+  selector:
+    {{- include "housescanner.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: minio
+
+---
+{{/*
+=============================================================================
+MinIO Bootstrap Job
+=============================================================================
+This job creates the initial bucket and sets up policies after MinIO starts.
+*/}}
+
+{{- if .Values.features.createBuckets }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "housescanner.jobName" (dict "job" "minio-bootstrap" "context" .) }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "minio-bootstrap" "context" .) | nindent 4 }}
+  annotations:
+    # Helm hooks - runs after MinIO is deployed
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "3"  # After database migrations
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+    
+    kubernetes.io/description: "Bootstrap MinIO buckets and policies"
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: {{ .Values.jobs.minioBootstrap.backoffLimit | default 3 }}
+  
+  template:
+    metadata:
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "minio-bootstrap" "context" .) | nindent 8 }}
+    spec:
+      restartPolicy: {{ .Values.jobs.minioBootstrap.restartPolicy | default "Never" }}
+      
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.global.imagePullSecrets | nindent 8 }}
+      {{- end }}
+      
+      securityContext:
+        runAsNonRoot: false
+      
+      # Init container to wait for MinIO
+      initContainers:
+      - name: wait-for-minio
+        image: {{ .Values.thirdPartyImages.minio.repository }}:{{ .Values.thirdPartyImages.minio.tag }}
+        command:
+        - /bin/bash
+        - -c
+        - |
+          echo "Waiting for MinIO to be ready..."
+          until curl -f http://{{ include "housescanner.serviceName" (dict "component" "minio" "context" .) }}:9000/minio/health/live; do
+            echo "MinIO not ready, waiting..."
+            sleep 5
+          done
+          echo "MinIO is ready!"
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: true
+          readOnlyRootFilesystem: false
+      
+      containers:
+      - name: minio-bootstrap
+        image: {{ .Values.thirdPartyImages.minio.repository }}:{{ .Values.thirdPartyImages.minio.tag }}
+        command:
+        - /bin/bash
+        - -c
+        - |
+          # Configure MinIO client
+          mc alias set housescanner http://{{ include "housescanner.serviceName" (dict "component" "minio" "context" .) }}:9000 $MINIO_ROOT_USER $MINIO_ROOT_PASSWORD
+          
+          # Create bucket if it doesn't exist
+          BUCKET_NAME="{{ .Values.minio.bucket | default "housescanner" }}"
+          echo "Creating bucket: $BUCKET_NAME"
+          mc mb housescanner/$BUCKET_NAME --ignore-existing
+          
+          # Set bucket policy for public read (development only)
+          echo "Setting bucket policy for development..."
+          mc anonymous set public housescanner/$BUCKET_NAME
+          
+          # Create subdirectories
+          echo "Creating bucket structure..."
+          mc mkdir housescanner/$BUCKET_NAME/images --ignore-existing
+          mc mkdir housescanner/$BUCKET_NAME/reports --ignore-existing
+          mc mkdir housescanner/$BUCKET_NAME/temp --ignore-existing
+          
+          echo "MinIO bootstrap completed successfully!"
+        
+        envFrom:
+        - secretRef:
+            name: {{ include "housescanner.fullname" . }}-minio-admin
+        
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: true
+          readOnlyRootFilesystem: false
+{{- end }}
+
+{{- end }}

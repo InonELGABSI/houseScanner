@@ -1,0 +1,272 @@
+{{/*
+=============================================================================
+Prisma Database Migration Job
+=============================================================================
+This job runs Prisma database migrations after deployment or upgrade.
+It ensures the database schema is up-to-date before the application starts.
+
+The job runs as a Helm hook:
+- post-install: After initial deployment
+- post-upgrade: After each upgrade
+- before-hook-creation: Before other hooks
+*/}}
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "housescanner.jobName" (dict "job" "prisma-migrate" "context" .) }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "migration" "context" .) | nindent 4 }}
+  annotations:
+    # Helm hooks - this job runs after deployment
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "1"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+    
+    # Job description
+    kubernetes.io/description: "Run Prisma database migrations"
+spec:
+  # Job will be deleted after completion
+  ttlSecondsAfterFinished: 300  # 5 minutes
+  
+  # Retry configuration
+  backoffLimit: {{ .Values.jobs.prismaMigrate.backoffLimit | default 3 }}
+  
+  template:
+    metadata:
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "migration" "context" .) | nindent 8 }}
+    spec:
+      restartPolicy: {{ .Values.jobs.prismaMigrate.restartPolicy | default "Never" }}
+      
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.global.imagePullSecrets | nindent 8 }}
+      {{- end }}
+      
+      securityContext:
+        {{- include "housescanner.podSecurityContext" . | nindent 8 }}
+      
+      # Init containers to wait for database
+      initContainers:
+      - name: wait-for-database
+        image: postgres:15-alpine
+        # Override security context for this init container
+        securityContext:
+          runAsNonRoot: false
+          runAsUser: 0  # postgres image runs as root
+        command:
+        - sh
+        - -c
+        - |
+          echo "Waiting for PostgreSQL to be ready for migrations..."
+          until pg_isready -h {{ include "housescanner.databaseHost" . }} -p {{ .Values.database.postgres.port | default 5432 }} -U {{ .Values.database.postgres.username | default "housescanner" }}; do
+            echo "Database not ready, waiting..."
+            sleep 5
+          done
+          echo "Database is ready for migrations!"
+        env:
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "housescanner.secretName" . }}
+              key: DB_PASSWORD
+      
+      containers:
+      - name: prisma-migrate
+        image: {{ include "housescanner.image" (dict "service" "backend" "context" .) }}
+        imagePullPolicy: {{ include "housescanner.imagePullPolicy" (dict "service" "backend" "context" .) }}
+        
+        # Migration command
+        command:
+        - sh
+        - -c
+        - |
+          echo "Starting Prisma database migration..."
+          echo "Database URL: $DATABASE_URL" | sed 's/:[^:]*@/:***@/'
+          
+          # Generate Prisma client (in case of version mismatch)
+          echo "Generating Prisma client..."
+          npx prisma generate
+          
+          {{- if include "housescanner.isDev" . }}
+          # Development: Apply migrations and optionally reset
+          echo "Running development migrations..."
+          
+          # Check if this is a fresh database
+          if ! npx prisma migrate status --schema=/app/prisma/schema.prisma 2>/dev/null; then
+            echo "Fresh database detected, running initial migration..."
+            npx prisma migrate deploy --schema=/app/prisma/schema.prisma
+          else
+            echo "Existing database detected, applying pending migrations..."
+            npx prisma migrate deploy --schema=/app/prisma/schema.prisma
+          fi
+          {{- else }}
+          # Production: Only deploy migrations (never reset)
+          echo "Running production migrations..."
+          npx prisma migrate deploy --schema=/app/prisma/schema.prisma
+          {{- end }}
+          
+          echo "Migration completed successfully!"
+        
+        # Environment variables
+        envFrom:
+        - configMapRef:
+            name: {{ include "housescanner.fullname" . }}-config
+        - secretRef:
+            name: {{ include "housescanner.secretName" . }}
+        
+        env:
+        - name: NODE_ENV
+          {{- if include "housescanner.isDev" . }}
+          value: "development"
+          {{- else }}
+          value: "production"
+          {{- end }}
+        
+        # Resource limits (migrations don't need much)
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        
+        securityContext:
+          {{- include "housescanner.containerSecurityContext" . | nindent 10 }}
+        
+        # Volume mounts
+        volumeMounts:
+        - name: tmp-volume
+          mountPath: /tmp
+      
+      volumes:
+      - name: tmp-volume
+        emptyDir: {}
+
+{{- if and (include "housescanner.isDev" .) (.Values.features.seedDatabase) }}
+---
+{{/*
+=============================================================================
+Database Seeding Job (Development Only)
+=============================================================================
+This job seeds the database with initial data for development.
+Only runs in development environment when seedDatabase is enabled.
+*/}}
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "housescanner.jobName" (dict "job" "db-seed" "context" .) }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "seed" "context" .) | nindent 4 }}
+  annotations:
+    # Runs after migration job
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "2"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+    
+    kubernetes.io/description: "Seed database with development data"
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: {{ .Values.jobs.dbSeed.backoffLimit | default 1 }}
+  
+  template:
+    metadata:
+      labels:
+        {{- include "housescanner.componentLabels" (dict "component" "seed" "context" .) | nindent 8 }}
+    spec:
+      restartPolicy: {{ .Values.jobs.dbSeed.restartPolicy | default "Never" }}
+      
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.global.imagePullSecrets | nindent 8 }}
+      {{- end }}
+      
+      securityContext:
+        {{- include "housescanner.podSecurityContext" . | nindent 8 }}
+      
+      containers:
+      - name: db-seed
+        image: {{ .Values.thirdPartyImages.postgres.repository }}:{{ .Values.thirdPartyImages.postgres.tag }}
+        imagePullPolicy: {{ .Values.thirdPartyImages.postgres.pullPolicy }}
+        
+        command:
+        - sh
+        - -c
+        - |
+          set -euo pipefail
+          echo "Seeding database with development data..."
+
+          if [ ! -f /seeds/house_scanner_dump.sql ]; then
+            echo "Seed file not found, skipping."
+            exit 0
+          fi
+
+          DB_HOST="${DB_HOST:-{{ include "housescanner.databaseHost" . }}}"
+          DB_PORT="${DB_PORT:-{{ .Values.database.postgres.port | default 5432 }}}"
+          DB_NAME="${DB_NAME:-{{ .Values.database.postgres.name | default "housescanner" }}}"
+          DB_USER="${DB_USERNAME:-{{ .Values.database.postgres.username | default "housescanner" }}}"
+
+          echo "Checking for existing seed data..."
+          TABLE_EXISTS=$(psql "postgresql://$DB_USER:$PGPASSWORD@$DB_HOST:$DB_PORT/$DB_NAME" -tAc "SELECT to_regclass('public.users') IS NOT NULL" || true)
+          TABLE_EXISTS=$(echo "${TABLE_EXISTS:-f}" | tr -d '[:space:]')
+          if [ "$TABLE_EXISTS" = "t" ]; then
+            USER_COUNT=$(psql "postgresql://$DB_USER:$PGPASSWORD@$DB_HOST:$DB_PORT/$DB_NAME" -tAc "SELECT COUNT(*) FROM users" || true)
+            USER_COUNT=$(echo "${USER_COUNT:-0}" | tr -d '[:space:]')
+            if [ "$USER_COUNT" -gt 0 ]; then
+              echo "Database already contains users ($USER_COUNT). Skipping seed import."
+              exit 0
+            fi
+          fi
+
+          echo "Importing SQL dump into $DB_NAME..."
+          psql "postgresql://$DB_USER:$PGPASSWORD@$DB_HOST:$DB_PORT/$DB_NAME" -f /seeds/house_scanner_dump.sql
+          echo "Database seeding completed!"
+        
+        envFrom:
+        - configMapRef:
+            name: {{ include "housescanner.fullname" . }}-config
+        - secretRef:
+            name: {{ include "housescanner.secretName" . }}
+        
+        env:
+        - name: NODE_ENV
+          value: "development"
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "housescanner.secretName" . }}
+              key: DB_PASSWORD
+        
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 999
+          runAsGroup: 999
+        
+        volumeMounts:
+        - name: tmp-volume
+          mountPath: /tmp
+        - name: seed-sql
+          mountPath: /seeds
+          readOnly: true
+      
+      volumes:
+      - name: tmp-volume
+        emptyDir: {}
+      - name: seed-sql
+        configMap:
+          name: {{ include "housescanner.fullname" . }}-db-seed-sql
+          defaultMode: 0444
+{{- end }}

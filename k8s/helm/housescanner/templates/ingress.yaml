@@ -1,0 +1,223 @@
+{{/*
+=============================================================================
+HouseScanner Ingress
+=============================================================================
+This template creates an Ingress resource that routes external traffic to
+HouseScanner services. It provides a single entry point with path-based routing.
+
+The ingress adapts based on environment:
+- Dev: Uses local domains (*.dev.local) with HTTP
+- Prod: Uses real domains with HTTPS and certificates
+*/}}
+
+{{- if .Values.features.enableIngress }}
+{{- $isProd := eq (include "housescanner.environment" .) "prod" }}
+{{- $isDev := eq (include "housescanner.environment" .) "dev" }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "housescanner.fullname" . }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.labels" . | nindent 4 }}
+  annotations:
+    {{- if $isDev }}
+    # Development: nginx ingress
+    kubernetes.io/ingress.class: nginx
+    {{- else }}
+    # Production: AWS ALB
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /api/v1/health
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    {{- if .Values.ingress.tls.enabled }}
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: {{ .Values.ingress.tls.certificateArn | quote }}
+    {{- end }}
+    {{- end }}
+    # Common annotations
+    {{- if .Values.ingress.className }}
+    kubernetes.io/ingress.class: {{ .Values.ingress.className }}
+    {{- end }}
+    
+    # Nginx-specific annotations
+    nginx.ingress.kubernetes.io/proxy-body-size: {{ index .Values.ingress.annotations "nginx.ingress.kubernetes.io/proxy-body-size" | default "50m" | quote }}
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60" 
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    
+    {{- if include "housescanner.isDev" . }}
+    # Development-specific annotations
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+    nginx.ingress.kubernetes.io/cors-allow-methods: "GET, POST, PUT, DELETE, OPTIONS"
+    nginx.ingress.kubernetes.io/cors-allow-headers: "DNT,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Range,Authorization"
+    {{- end }}
+    
+    # SSL redirect (production only)
+    {{- if not (include "housescanner.isDev" .) }}
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    {{- else }}
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    {{- end }}
+    
+    # Custom annotations from values
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  
+  {{- if and (.Values.ingress.tls.enabled) (not (include "housescanner.isDev" .)) }}
+  # TLS configuration (production only)
+  tls:
+  - hosts:
+    - {{ include "housescanner.ingressHost" (dict "service" "app" "context" .) }}
+    - {{ include "housescanner.ingressHost" (dict "service" "api" "context" .) }}
+    - {{ include "housescanner.ingressHost" (dict "service" "agents" "context" .) }}
+    {{- if include "housescanner.isLocal" . }}
+    - {{ include "housescanner.ingressHost" (dict "service" "minio" "context" .) }}
+    - {{ include "housescanner.ingressHost" (dict "service" "minioConsole" "context" .) }}
+    {{- end }}
+    secretName: {{ .Values.ingress.tls.secretName | default (printf "%s-tls" (include "housescanner.fullname" .)) }}
+  {{- end }}
+  
+  rules:
+  # =============================================================================
+  # Frontend (Client PWA)
+  # =============================================================================
+  - host: {{ include "housescanner.ingressHost" (dict "service" "app" "context" .) }}
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ include "housescanner.serviceName" (dict "component" "client-pwa" "context" .) }}
+            port:
+              number: {{ .Values.services.ports.clientPwa | default 80 }}
+  
+  # =============================================================================
+  # Backend API
+  # =============================================================================
+  - host: {{ include "housescanner.ingressHost" (dict "service" "api" "context" .) }}
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ include "housescanner.serviceName" (dict "component" "backend" "context" .) }}
+            port:
+              number: {{ .Values.services.ports.backend | default 3000 }}
+  
+  # =============================================================================
+  # Agents Service API
+  # =============================================================================
+  - host: {{ include "housescanner.ingressHost" (dict "service" "agents" "context" .) }}
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ include "housescanner.serviceName" (dict "component" "agents-service" "context" .) }}
+            port:
+              number: {{ .Values.services.ports.agentsService | default 8000 }}
+  
+  {{- if include "housescanner.isLocal" . }}
+  # =============================================================================
+  # MinIO Storage API (Development Only) - For serving files
+  # =============================================================================
+  - host: {{ include "housescanner.ingressHost" (dict "service" "minio" "context" .) }}
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ include "housescanner.serviceName" (dict "component" "minio" "context" .) }}
+            port:
+              number: {{ .Values.services.ports.minio | default 9000 }}
+  
+  # =============================================================================
+  # MinIO Admin Console (Development Only) - For admin UI
+  # =============================================================================
+  - host: {{ include "housescanner.ingressHost" (dict "service" "minioConsole" "context" .) }}
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ include "housescanner.serviceName" (dict "component" "minio" "context" .) }}
+            port:
+              number: {{ .Values.services.ports.minioConsole | default 9001 }}
+  {{- end }}
+
+---
+{{/*
+=============================================================================
+Alternative: Single-host Ingress with Path-based Routing
+=============================================================================
+Uncomment this section if you prefer path-based routing on a single domain
+instead of subdomain-based routing.
+*/}}
+
+{{/*
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "housescanner.fullname" . }}-single-host
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.labels" . | nindent 4 }}
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+spec:
+  rules:
+  - host: {{ include "housescanner.ingressHost" (dict "service" "app" "context" .) }}
+    http:
+      paths:
+      # Frontend
+      - path: /()(.*)
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ include "housescanner.serviceName" (dict "component" "client-pwa" "context" .) }}
+            port:
+              number: 80
+      # Backend API
+      - path: /api(/|$)(.*)
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ include "housescanner.serviceName" (dict "component" "backend" "context" .) }}
+            port:
+              number: 3000
+      # Agents API
+      - path: /agents(/|$)(.*)
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ include "housescanner.serviceName" (dict "component" "agents-service" "context" .) }}
+            port:
+              number: 8000
+      {{- if include "housescanner.isLocal" . }}
+      # MinIO Console
+      - path: /minio(/|$)(.*)
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ include "housescanner.serviceName" (dict "component" "minio" "context" .) }}
+            port:
+              number: 9001
+      {{- end }}
+*/}}
+
+{{- end }}

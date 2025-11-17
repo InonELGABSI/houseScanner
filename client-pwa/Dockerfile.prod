@@ -29,7 +29,11 @@ COPY nginx.conf /etc/nginx/nginx.conf
 # Copy built assets
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-# Create non-root user
+# Copy entrypoint script
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+# Create non-root user and set permissions
 RUN addgroup -g 1000 app && \
     adduser -u 1000 -G app -s /bin/sh -D app && \
     chown -R app:app /usr/share/nginx/html && \
@@ -41,4 +45,4 @@ USER app
 
 EXPOSE 8080
 
-CMD ["nginx", "-g", "daemon off;"]
+ENTRYPOINT ["/entrypoint.sh"]

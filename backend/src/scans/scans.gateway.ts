@@ -24,7 +24,22 @@ import { Logger } from '@nestjs/common';
  */
 @WebSocketGateway({
   cors: {
-    origin: process.env.CORS_ORIGINS?.split(',').map(o => o.trim()) || ['http://localhost:5173'],
+    origin: (() => {
+      const corsOrigins = process.env.CORS_ORIGINS;
+      if (!corsOrigins) return ['http://localhost:5173'];
+      
+      // Try parsing as JSON array first
+      if (corsOrigins.trim().startsWith('[')) {
+        try {
+          return JSON.parse(corsOrigins);
+        } catch {
+          // Fall through
+        }
+      }
+      
+      // Parse as comma-separated string
+      return corsOrigins.split(',').map(o => o.trim());
+    })(),
     credentials: true,
   },
   namespace: '/scans',

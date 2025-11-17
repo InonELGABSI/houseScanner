@@ -1,0 +1,107 @@
+# =============================================================================
+# HouseScanner Helm Chart Definition
+# =============================================================================
+# This file defines the metadata for the HouseScanner Helm chart.
+# Helm uses this information to manage the application lifecycle.
+
+# API version for the Chart.yaml schema
+apiVersion: v2
+
+# Chart name - must match the directory name
+name: housescanner
+
+# Chart description
+description: |
+  AI-powered house inspection application with computer vision and intelligent checklist generation.
+  
+  This Helm chart deploys the complete HouseScanner stack including:
+  - React PWA frontend (client-pwa)
+  - NestJS backend API
+  - FastAPI agents service with LangGraph AI pipeline
+  - PostgreSQL database (dev) or RDS connection (prod)
+  - Redis cache (dev) or ElastiCache connection (prod)
+  - MinIO object storage (dev) or S3 connection (prod)
+
+# Chart type - "application" means this deploys an application
+type: application
+
+# Chart version - increment this when you make changes to the chart
+# This follows Semantic Versioning (SemVer)
+version: 0.1.0
+
+# Application version - this is the version of HouseScanner being deployed
+# This should match your application's release version
+appVersion: "1.0.0"
+
+# Keywords for searching in Helm repositories
+keywords:
+  - housescanner
+  - ai
+  - computer-vision
+  - inspection
+  - react
+  - nestjs
+  - fastapi
+  - langchain
+  - langgraph
+  - real-estate
+
+# Home page URL
+home: https://github.com/InonELGABSI/houseScanner
+
+# Source code repositories
+sources:
+  - https://github.com/InonELGABSI/houseScanner
+
+# Chart maintainers
+maintainers:
+  - name: Inon ELGABSI
+    email: # Add your email if desired
+    url: https://github.com/InonELGABSI
+
+# Kubernetes version compatibility
+# This chart requires Kubernetes 1.20 or higher
+# Note: Relaxed constraint to work with EKS versions like v1.28.15-eks-xxx
+kubeVersion: ">=1.20.0-0"
+
+# =============================================================================
+# Chart Dependencies
+# =============================================================================
+# Currently no external chart dependencies.
+# We deploy all services using custom templates.
+#
+# In the future, you could add dependencies like:
+# dependencies:
+#   - name: postgresql
+#     version: "11.x.x"
+#     repository: https://charts.bitnami.com/bitnami
+#     condition: postgresql.enabled
+#   - name: redis
+#     version: "17.x.x"
+#     repository: https://charts.bitnami.com/bitnami
+#     condition: redis.enabled
+
+# =============================================================================
+# Chart Annotations
+# =============================================================================
+annotations:
+  # Category for Helm Hub/Artifact Hub
+  category: "AI/ML Applications"
+  
+  # Licenses
+  licenses: "MIT"
+  
+  # Images contained in this chart (for security scanning)
+  images: |
+    - name: housescanner-client-pwa
+      image: housescanner-client-pwa:dev
+    - name: housescanner-backend
+      image: housescanner-backend:dev
+    - name: housescanner-agents-service
+      image: housescanner-agents-service:dev
+    - name: postgres
+      image: postgres:15-alpine
+    - name: redis
+      image: redis:7-alpine
+    - name: minio
+      image: minio/minio:latest

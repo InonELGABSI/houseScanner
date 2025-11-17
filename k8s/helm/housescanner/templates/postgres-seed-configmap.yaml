@@ -1,0 +1,12 @@
+{{- if and (include "housescanner.isDev" .) (.Values.features.seedDatabase) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "housescanner.fullname" . }}-db-seed-sql
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "housescanner.componentLabels" (dict "component" "seed" "context" .) | nindent 4 }}
+data:
+  house_scanner_dump.sql: |-
+{{ (.Files.Get "files/house_scanner_dump.sql") | indent 4 }}
+{{- end }}

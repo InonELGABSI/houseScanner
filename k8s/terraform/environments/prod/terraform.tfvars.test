@@ -1,0 +1,56 @@
+# Cost-Optimized Configuration for Testing
+# Copy this to terraform.tfvars for cheaper testing setup
+
+# AWS Configuration
+aws_region = "eu-central-1"
+name_prefix = "housescanner-test"  # Changed to 'test'
+
+# EKS Configuration - COST OPTIMIZED
+cluster_name        = "housescanner-test"
+kubernetes_version  = "1.28"
+node_instance_types = ["t3.small"]  # Smaller: $15/month each (was t3.medium $30)
+node_desired_size   = 1             # Only 1 node: saves $30/month
+node_min_size       = 1
+node_max_size       = 3
+
+# RDS Configuration - SMALLEST
+db_instance_class    = "db.t3.micro"  # Already smallest
+db_allocated_storage = 20
+db_multi_az          = false
+
+# ElastiCache Configuration - SMALLEST
+redis_node_type       = "cache.t3.micro"  # Already smallest
+redis_num_cache_nodes = 1
+
+# S3 Configuration
+s3_bucket_name = "housescanner-test-storage-$(date +%s)"  # Unique name
+
+# Network Configuration - COST OPTIMIZED
+vpc_cidr           = "10.0.0.0/16"
+enable_nat_gateway = true
+single_nat_gateway = true  # Keep single NAT (already optimized)
+
+# Domain Configuration
+domain_name = "housescanner.com"
+
+# Additional Tags
+additional_tags = {
+  Owner      = "DevOps Team"
+  CostCenter = "Engineering"
+  Purpose    = "Testing"
+}
+
+# ==============================================================================
+# COST BREAKDOWN (Monthly, 24/7):
+# ==============================================================================
+# EKS Control Plane:           $73  (unavoidable)
+# EC2 (1x t3.small):           $15  (saved $45 vs 2x t3.medium)
+# NAT Gateway:                 $32  (unavoidable with single NAT)
+# ALB:                         $22  (created when you deploy app)
+# RDS (db.t3.micro):           $15
+# ElastiCache (cache.t3.micro): $12
+# EBS + S3 + Transfer:         ~$10
+# ------------------------------------------------------------------------------
+# TOTAL:                       ~$179/month (saved $70 from default config)
+#
+# TO SAVE MORE: See terraform.tfvars.dev-hours-only

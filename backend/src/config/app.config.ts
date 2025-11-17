@@ -12,6 +12,19 @@ const parseCorsOrigins = (value: string | undefined): string[] => {
     return ['http://localhost:5173'];
   }
 
+  // Try parsing as JSON array first (for agents compatibility)
+  if (value.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((origin) => typeof origin === 'string' && origin.length > 0);
+      }
+    } catch {
+      // Fall through to comma-separated parsing
+    }
+  }
+
+  // Parse as comma-separated string
   return value
     .split(',')
     .map((origin) => origin.trim())
