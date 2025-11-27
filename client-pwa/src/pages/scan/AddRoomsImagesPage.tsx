@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useScan } from '../../context/ScanContext';
 import { UploadPanel } from './components/UploadPanel';
 import { CameraPanel } from './components/CameraPanel';
+import { ChevronLeftIcon, ArrowRightIcon } from '../../components/icons';
 
 export function AddRoomsImagesPage() {
   const { state, dispatch } = useScan();
@@ -185,19 +186,21 @@ export function AddRoomsImagesPage() {
         <div className="flex items-center justify-between gap-2">
           <button
             onClick={handlePrev}
-            className="flex-1 rounded-lg border border-slate-600/60 bg-slate-800/80 px-4 py-3 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex-1 rounded-lg border border-slate-600/60 bg-slate-800/80 px-4 py-3 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 flex items-center justify-center gap-1"
             disabled={currentRoomIndex === 0 && totalCaptured === 0}
           >
-            ← Back
+            <ChevronLeftIcon className="w-4 h-4" />
+            Back
           </button>
 
           {!isLastRoom && (
             <button
               onClick={handleNextRoom}
               disabled={!hasImagesForRoom}
-              className="flex-1 rounded-lg bg-slate-700/80 px-4 py-3 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex-1 rounded-lg bg-slate-700/80 px-4 py-3 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-50 flex items-center justify-center gap-1"
             >
-              Next Room →
+              Next Room
+              <ArrowRightIcon className="w-4 h-4" />
             </button>
           )}
 

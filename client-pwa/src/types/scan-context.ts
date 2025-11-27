@@ -39,8 +39,7 @@ export type ScanPhase =
   | 'idle'
   | 'capture'
   | 'verify'
-  | 'processing'
-  | 'summary';
+  | 'processing';
 
 export type CaptureMode = 'upload' | 'camera';
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useScan } from '../../context/ScanContext';
+import { CameraIcon, ChevronLeftIcon } from '../../components/icons';
 
 export function VerifyImagesPage() {
   const { state, dispatch } = useScan();
@@ -57,7 +58,7 @@ export function VerifyImagesPage() {
 
         {allImages.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-700/60 bg-slate-900/50 text-center">
-            <span className="mb-3 text-4xl">📷</span>
+            <CameraIcon className="w-12 h-12 text-slate-500 mb-3" />
             <p className="text-base font-medium text-slate-200">No photos yet</p>
             <p className="text-sm text-slate-500">Go back and add at least one photo</p>
           </div>
@@ -89,9 +90,10 @@ export function VerifyImagesPage() {
         <div className="mx-auto flex max-w-md gap-3">
           <button
             onClick={handleBack}
-            className="flex-1 rounded-lg border border-slate-700/60 bg-slate-800/80 px-4 py-3 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-800"
+            className="flex-1 rounded-lg border border-slate-700/60 bg-slate-800/80 px-4 py-3 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-800 flex items-center justify-center gap-1"
           >
-            ← Back to capture
+            <ChevronLeftIcon className="w-4 h-4" />
+            Back to capture
           </button>
           <button
             onClick={handleApprove}

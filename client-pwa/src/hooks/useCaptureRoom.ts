@@ -1,7 +1,6 @@
 import { useCallback } from 'react';
 import { useScan } from '../context/ScanContext';
 
-// Simple unique id helper (can swap for nanoid later)
 function uid() { return Math.random().toString(36).slice(2, 11); }
 
 export function useCaptureRoom() {

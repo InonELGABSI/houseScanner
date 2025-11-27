@@ -1,12 +1,15 @@
-import { Outlet, NavLink, useLocation } from 'react-router-dom';
+import { Outlet, NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { CameraIcon, ClipboardDocumentListIcon, Cog6ToothIcon } from '../icons';
 
 export function AppLayout() {
-  const location = useLocation();
   const { user } = useAuth();
 
-  // Hide bottom nav on certain pages
-  const hideBottomNav = location.pathname.includes('/summary/');
+  const navItems = [
+    { to: '/scan', label: 'Scan', Icon: CameraIcon },
+    { to: '/history', label: 'History', Icon: ClipboardDocumentListIcon },
+    { to: '/settings', label: 'Settings', Icon: Cog6ToothIcon },
+  ];
 
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-slate-100 font-sans">
@@ -26,23 +29,18 @@ export function AppLayout() {
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto max-w-md mx-auto w-full">
-        <div className={`min-h-full ${!hideBottomNav ? 'pb-20' : 'pb-4'}`}>
+        <div className="min-h-full pb-20">
           <Outlet />
         </div>
       </main>
 
       {/* Bottom Navigation */}
-      {!hideBottomNav && (
-        <nav className="fixed bottom-0 left-1/2 transform -translate-x-1/2 w-full max-w-md bg-slate-800/90 backdrop-blur-md border-t border-slate-700/50 px-4 py-3 z-50">
+      <nav className="fixed bottom-0 left-1/2 transform -translate-x-1/2 w-full max-w-md bg-slate-800/90 backdrop-blur-md border-t border-slate-700/50 px-4 py-3 z-50">
           <div className="flex justify-around">
-            {[
-              { to: '/scan', label: 'Scan', icon: '📷' },
-              { to: '/history', label: 'History', icon: '📋' },
-              { to: '/settings', label: 'Settings', icon: '⚙️' },
-            ].map(item => (
+            {navItems.map(({ to, label, Icon }) => (
               <NavLink
-                key={item.to}
-                to={item.to}
+                key={to}
+                to={to}
                 className={({ isActive }) =>
                   `flex flex-col items-center px-4 py-2 rounded-lg transition-all duration-200 ${
                     isActive 
@@ -51,13 +49,12 @@ export function AppLayout() {
                   }`
                 }
               >
-                <span className="text-lg mb-1">{item.icon}</span>
-                <span className="text-xs font-medium">{item.label}</span>
+                <Icon className="w-5 h-5 mb-1" />
+                <span className="text-xs font-medium">{label}</span>
               </NavLink>
             ))}
           </div>
         </nav>
-      )}
     </div>
   );
 }

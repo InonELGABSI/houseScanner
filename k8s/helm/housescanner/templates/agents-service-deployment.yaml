@@ -111,10 +111,24 @@ spec:
         
         # Health checks (FastAPI health endpoint)
         livenessProbe:
-          {{- include "housescanner.httpProbe" (dict "type" "liveness" "port" (.Values.app.env.AGENTS_PORT | default 8000) "path" "/health" "context" .) | nindent 10 }}
+          httpGet:
+            path: /health
+            port: {{ .Values.app.env.AGENTS_PORT | default 8000 }}
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          timeoutSeconds: 10
+          failureThreshold: 3
+          successThreshold: 1
         
         readinessProbe:
-          {{- include "housescanner.httpProbe" (dict "type" "readiness" "port" (.Values.app.env.AGENTS_PORT | default 8000) "path" "/health" "context" .) | nindent 10 }}
+          httpGet:
+            path: /health
+            port: {{ .Values.app.env.AGENTS_PORT | default 8000 }}
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 10
+          failureThreshold: 3
+          successThreshold: 1
         
         # Startup probe (AI models take time to load)
         startupProbe:
