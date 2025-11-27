@@ -158,7 +158,7 @@ healthChecks:
     enabled: true
     initialDelaySeconds: 30
     periodSeconds: 10
-    timeoutSeconds: 5
+    timeoutSeconds: 35
     failureThreshold: 3
     successThreshold: 1
   
@@ -166,8 +166,8 @@ healthChecks:
   readiness:
     enabled: true
     initialDelaySeconds: 5
-    periodSeconds: 5
-    timeoutSeconds: 3
+    periodSeconds: 10
+    timeoutSeconds: 35
     failureThreshold: 3
     successThreshold: 1
   

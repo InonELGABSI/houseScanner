@@ -4,8 +4,9 @@
 # One Makefile for all environments: dev (minikube) and prod (AWS EKS)
 #
 # Quick Start:
-#   Dev:  make dev-setup    # Complete local development setup
-#   Prod: make prod-all     # Complete production deployment to AWS
+#   Dev Setup:  make dev-setup         # Complete local development setup
+#   Dev Update: make dev-update        # Update dev after code changes (stops ports, rebuilds, restarts ports)
+#   Prod:       make prod-all          # Complete production deployment to AWS
 #
 # Prerequisites:
 #   Dev:  Docker Desktop/Minikube, kubectl, Helm 3.x
@@ -70,6 +71,8 @@ help:
 	@echo "  $(GREEN)dev-build$(NC)            Build Docker images for minikube (uses localhost URLs)"
 	@echo "  $(GREEN)dev-deploy$(NC)           Deploy to minikube"
 	@echo "  $(GREEN)dev-upgrade$(NC)          Rebuild and redeploy"
+	@echo "  $(GREEN)dev-update$(NC)           Stop ports, rebuild, deploy, restart ports (one command!)"
+	@echo "  $(GREEN)dev-update-service$(NC)   Update single service (service=client-pwa|backend|agents-service)"
 	@echo "  $(GREEN)dev-restart$(NC)          Restart all pods"
 	@echo "  $(GREEN)dev-logs$(NC)             View application logs"
 	@echo "  $(GREEN)dev-ports$(NC)            Start port-forwarding (localhost:3001)"
@@ -353,7 +356,7 @@ prod-redeploy: prod-clean prod-deploy prod-update-urls prod-rebuild-client prod-
 # Development Environment (Minikube)
 # =============================================================================
 
-.PHONY: dev-setup dev-build dev-deploy dev-upgrade dev-restart dev-logs dev-ports dev-shell dev-status dev-clean dev-clean-all dev-nuke
+.PHONY: dev-setup dev-build dev-deploy dev-upgrade dev-update dev-update-service dev-restart dev-logs dev-ports dev-shell dev-status dev-clean dev-clean-all dev-nuke
 
 dev-setup: minikube-start dev-build dev-deploy monitoring-install-dev
 	@echo ""
@@ -394,6 +397,62 @@ dev-deploy:
 
 dev-upgrade: dev-build dev-deploy
 	@echo "$(GREEN)✅ Development environment upgraded!$(NC)"
+
+dev-update:
+	@echo "$(YELLOW)🔄 Updating development environment...$(NC)"
+	@echo "$(YELLOW)Step 1/5: Stopping port forwarding...$(NC)"
+	@./scripts/k8s/port-forward.sh dev stop || true
+	@echo ""
+	@echo "$(YELLOW)Step 2/5: Building Docker images...$(NC)"
+	@MINIKUBE_PROFILE=$(MINIKUBE_PROFILE) ./scripts/k8s/build-images.sh dev
+	@echo ""
+	@echo "$(YELLOW)Step 3/5: Deploying to minikube...$(NC)"
+	@./scripts/k8s/deploy.sh dev
+	@echo ""
+	@echo "$(YELLOW)Step 4/5: Waiting for pods to be ready...$(NC)"
+	@kubectl rollout status deployment -n $(NAMESPACE) --timeout=300s
+	@echo ""
+	@echo "$(YELLOW)Step 5/5: Restarting port forwarding...$(NC)"
+	@sleep 3
+	@./scripts/k8s/port-forward.sh dev start
+	@echo ""
+	@echo "$(GREEN)✅ Development environment updated and ready!$(NC)"
+	@echo "$(BLUE)💡 Access the app at: http://localhost:3001$(NC)"
+
+dev-update-service:
+	@if [ -z "$(service)" ]; then \
+		echo "$(RED)❌ Error: service parameter required$(NC)"; \
+		echo "$(YELLOW)Usage: make dev-update-service service=<client-pwa|backend|agents-service>$(NC)"; \
+		echo "$(YELLOW)Example: make dev-update-service service=client-pwa$(NC)"; \
+		exit 1; \
+	fi
+	@if [ "$(service)" != "client-pwa" ] && [ "$(service)" != "backend" ] && [ "$(service)" != "agents-service" ]; then \
+		echo "$(RED)❌ Error: Invalid service '$(service)'$(NC)"; \
+		echo "$(YELLOW)Valid services: client-pwa, backend, agents-service$(NC)"; \
+		exit 1; \
+	fi
+	@echo "$(YELLOW)🔄 Updating $(service) service only...$(NC)"
+	@echo "$(YELLOW)Step 1/5: Stopping port forwarding...$(NC)"
+	@./scripts/k8s/port-forward.sh dev stop || true
+	@echo ""
+	@echo "$(YELLOW)Step 2/5: Building $(service) image...$(NC)"
+	@eval "$$(minikube docker-env -p $(MINIKUBE_PROFILE))" && \
+		cd $(service) && \
+		docker build -t housescanner-$(service):dev -f Dockerfile.prod . && \
+		cd ..
+	@echo ""
+	@echo "$(YELLOW)Step 3/5: Restarting $(service) deployment...$(NC)"
+	@kubectl rollout restart deployment/housescanner-$(service) -n $(NAMESPACE)
+	@echo ""
+	@echo "$(YELLOW)Step 4/5: Waiting for $(service) to be ready...$(NC)"
+	@kubectl rollout status deployment/housescanner-$(service) -n $(NAMESPACE) --timeout=300s
+	@echo ""
+	@echo "$(YELLOW)Step 5/5: Restarting port forwarding...$(NC)"
+	@sleep 3
+	@./scripts/k8s/port-forward.sh dev start
+	@echo ""
+	@echo "$(GREEN)✅ $(service) updated and ready!$(NC)"
+	@echo "$(BLUE)💡 Access the app at: http://localhost:3001$(NC)"
 
 dev-restart:
 	@echo "$(GREEN)Restarting application pods...$(NC)"

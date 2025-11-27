@@ -137,13 +137,17 @@ wait_for_apiserver() {
 
     until minikube -p "$MINIKUBE_PROFILE" kubectl -- get nodes >/dev/null 2>&1; do
         attempts+=1
+        echo -n "."
         if (( attempts >= max_attempts )); then
+            echo ""
             log_error "Kubernetes API did not become ready in time"
             log_info "Try: minikube logs -p $MINIKUBE_PROFILE"
+            log_info "If this persists, try running with --reset to clean the cluster first."
             exit 1
         fi
         sleep 5
     done
+    echo ""
 
     log_success "Kubernetes API is reachable"
 }
@@ -296,27 +300,43 @@ show_info() {
 
 # Cleanup function
 cleanup() {
+    local force=${2:-false}
     if [[ "${1:-}" == "stop" ]]; then
         log_info "Stopping minikube profile: $MINIKUBE_PROFILE"
         minikube stop -p "$MINIKUBE_PROFILE"
         log_success "Minikube stopped"
     elif [[ "${1:-}" == "delete" ]]; then
         log_warning "Deleting minikube profile: $MINIKUBE_PROFILE"
-        read -p "Are you sure? This will delete all data! (y/N): " -n 1 -r
-        echo
-        if [[ $REPLY =~ ^[Yy]$ ]]; then
-            minikube delete -p "$MINIKUBE_PROFILE"
-            log_success "Minikube profile deleted"
-        else
-            log_info "Cancelled"
+        if [[ "$force" != "true" ]]; then
+            read -p "Are you sure? This will delete all data! (y/N): " -n 1 -r
+            echo
+            if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+                log_info "Cancelled"
+                return
+            fi
         fi
+        minikube delete -p "$MINIKUBE_PROFILE"
+        log_success "Minikube profile deleted"
     fi
 }
 
 # Main function
 main() {
+    local reset_mode=false
+    for arg in "$@"; do
+        if [[ "$arg" == "--reset" ]]; then
+            reset_mode=true
+            break
+        fi
+    done
+
     log_info "Starting HouseScanner development environment with minikube"
     echo "================================================================"
+    
+    if [[ "$reset_mode" == "true" ]]; then
+        log_warning "Reset requested. Cleaning up existing cluster..."
+        cleanup delete true
+    fi
     
     check_minikube
     detect_driver
@@ -334,7 +354,13 @@ main() {
 # Handle arguments
 case "${1:-start}" in
     start)
-        main
+        if [ -n "${1:-}" ]; then
+            shift
+        fi
+        main "$@"
+        ;;
+    reset)
+        main --reset
         ;;
     stop)
         cleanup stop

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useScan } from '../../context/ScanContext';
 import { scanAPI } from '../../api/scan';
 import { scanSocket } from '../../services/scanSocket';
+import { ChevronLeftIcon } from '../../components/icons';
 
 export function ProcessingPage() {
   const { state, dispatch } = useScan();
@@ -139,16 +140,9 @@ export function ProcessingPage() {
       setProgress(100);
       setStage('Scan completed!');
 
-      // Navigate to summary after a short delay
+      // Navigate to scan details page after a short delay
       setTimeout(() => {
-        if (data.result) {
-          // TODO: Transform result to ScanSummary and store in context
-          // For now, just navigate to summary phase
-          dispatch({ type: 'SET_PHASE', payload: 'summary' });
-        } else {
-          // Fallback: navigate to summary page
-          navigate(`/scan/summary/${data.scanId}`);
-        }
+        navigate(`/summary/${data.scanId}`);
       }, 1500);
     };
 
@@ -202,9 +196,10 @@ export function ProcessingPage() {
         <p className="text-slate-400 text-center mb-6">{error || 'An error occurred'}</p>
         <button
           onClick={() => dispatch({ type: 'SET_PHASE', payload: 'verify' })}
-          className="px-6 py-3 bg-slate-700 hover:bg-slate-600 text-slate-300 font-medium rounded-lg transition-colors"
+          className="px-6 py-3 bg-slate-700 hover:bg-slate-600 text-slate-300 font-medium rounded-lg transition-colors flex items-center gap-2"
         >
-          ← Try Again
+          <ChevronLeftIcon className="w-4 h-4" />
+          Try Again
         </button>
       </div>
     );
@@ -294,7 +289,7 @@ export function ProcessingPage() {
           <ul className="mt-3 space-y-2 text-sm text-slate-400">
             <li>• Mapping each room and identifying furniture</li>
             <li>• Detecting appliances and creating inventory</li>
-            <li>• Building a personalized summary</li>
+            <li>• Analyzing your space for insights</li>
           </ul>
           <p className="mt-4 text-xs text-slate-500">
             This usually takes under a minute. You can leave the page — we&apos;ll keep processing.

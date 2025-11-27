@@ -9,7 +9,6 @@ import type {
   ScanState as State,
 } from '../types/scan-context';
 
-// Helper function to generate generic room names
 const getRoomName = (index: number) => `Room ${index + 1}`;
 
 const initialState: State = {
@@ -27,7 +26,7 @@ const initialState: State = {
 type Action =
   | { type: 'START_SCAN' }
   | { type: 'CAPTURE_IMAGE'; payload: ImageRef }
-  | { type: 'REMOVE_IMAGE'; payload: string } // image id
+  | { type: 'REMOVE_IMAGE'; payload: string } 
   | { type: 'NEXT_ROOM' }
   | { type: 'PREV_ROOM' }
   | { type: 'COMMIT_PENDING' }
@@ -114,8 +113,7 @@ function reducer(state: State, action: Action): State {
       return { 
         ...state, 
         summaries: [action.payload, ...state.summaries], 
-        activeSummaryId: action.payload.id, 
-        phase: 'summary' 
+        activeSummaryId: action.payload.id
       };
     case 'SET_ACTIVE_SUMMARY':
       return { ...state, activeSummaryId: action.payload };

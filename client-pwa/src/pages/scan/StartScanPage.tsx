@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useScan } from '../../context/ScanContext';
+import { HomeIcon, CameraIcon } from '../../components/icons';
 
 export function StartScanPage() {
   const { dispatch } = useScan();
@@ -23,7 +24,7 @@ export function StartScanPage() {
     <div className="min-h-full flex flex-col items-center justify-center p-6 text-center">
       {/* House Animation Placeholder */}
       <div className="w-32 h-32 mb-8 rounded-full bg-gradient-to-br from-emerald-500 to-emerald-700 shadow-glow-lg flex items-center justify-center animate-pulse">
-        <span className="text-5xl">🏠</span>
+        <HomeIcon className="w-16 h-16 text-white" />
       </div>
 
       {/* Title */}
@@ -56,7 +57,7 @@ export function StartScanPage() {
         className="w-full max-w-sm py-4 px-6 bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 text-white font-semibold rounded-xl shadow-lg transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98]"
       >
         <div className="flex items-center justify-center">
-          <span className="text-xl mr-3">📷</span>
+          <CameraIcon className="w-6 h-6 mr-3" />
           Start House Scan
         </div>
       </button>
